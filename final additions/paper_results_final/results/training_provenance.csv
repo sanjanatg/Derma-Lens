@@ -1,0 +1,8 @@
+ID,Backbone,Input,bb_lr,hd_lr,drop_path,epochs,eff_bs,ema,alpha,beta,gamma,seed,notes
+M1,mobilenetv3_large_100,224,0.0003,0.001,0.0,22,64,0.995,1.0,0.1,0.15,42,Deployable baseline
+M2,tf_efficientnetv2_s.in21k_ft_in1k,224,0.00015,0.001,0.2,40,64,0.998,1.0,0.1,0.15,42,v2 single-model @ 224
+M3,tf_efficientnetv2_s.in21k_ft_in1k,384,0.0001,0.0006,0.3,22,64,0.995,1.0,0.1,0.15,42,v3 mobile-exportable @ 384
+M4,convnext_small.fb_in22k_ft_in1k,224,0.0001,0.0006,0.3,20,64,0.995,1.0,0.1,0.15,42,Resolution control @ 224
+M5,convnext_small.fb_in22k_ft_in1k_384,384,7.5e-05,0.0005,0.35,22,64,0.995,1.0,0.1,0.15,42,Best single model @ 384
+M6,Ensemble 0.25*M3 + 0.75*M5,384,-,-,-,-,-,-,-,-,-,42,Final ensemble (8x TTA)
+M7,resnet50 (plain),224,0.0002,0.001,0.0,20,64,0.995,1.0,0.0,0.0,42,"Standard reference, no fairness"

@@ -1,0 +1,2 @@
+n_images,deletion_AUC_lower_better,insertion_AUC_higher_better,lesion_mask_energy_overlap_mean,lesion_mask_energy_overlap_std
+200,0.497,0.6279,0.336,0.1844

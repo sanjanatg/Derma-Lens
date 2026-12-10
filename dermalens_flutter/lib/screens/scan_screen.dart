@@ -1,12 +1,16 @@
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:camera/camera.dart';
+import 'package:go_router/go_router.dart';
 import 'package:permission_handler/permission_handler.dart';
-import '../providers/navigation_provider.dart';
-import '../providers/analysis_provider.dart';
-import '../theme/app_theme.dart';
-import '../main.dart';
+
+import 'package:dermalens_app/app_router.dart';
+import 'package:dermalens_app/providers/analysis_provider.dart';
+import 'package:dermalens_app/services/image_quality_service.dart';
+import 'package:dermalens_app/theme/app_theme.dart';
 
 class ScanScreen extends ConsumerStatefulWidget {
   const ScanScreen({super.key});
@@ -16,565 +20,771 @@ class ScanScreen extends ConsumerStatefulWidget {
 }
 
 class _ScanScreenState extends ConsumerState<ScanScreen>
-    with TickerProviderStateMixin {
-  // ── Camera ──────────────────────────────────────────────────────────────
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   CameraController? _controller;
-  Future<void>? _initializeControllerFuture;
-  _CameraState _cameraState = _CameraState.requesting;
+  String? _imagePath;
+  String? _cameraMessage;
+  bool _permanentlyDenied = false;
+  bool _loadingCamera = true;
+  bool _analyzing = false;
+  bool _flashOn = false;
+  int _cameraGeneration = 0;
+  Offset _focusCenter = const Offset(0.5, 0.48);
+  final _qualityService = const ImageQualityService();
+  late final AnimationController _pulseController;
 
-  // ── Animations ──────────────────────────────────────────────────────────
-  late AnimationController _ringController;
-  late AnimationController _shimmerController;
-  late Animation<double> _ringScale;
-  late Animation<double> _shimmerSlide;
-  bool _isCapturing = false;
-  bool _isFlashOn = false;
-
-  // ──────────────────────────────────────────────────────────────────────
   @override
   void initState() {
     super.initState();
-    _setupAnimations();
-    _requestPermissionsAndInit();
-  }
-
-  void _setupAnimations() {
-    _ringController = AnimationController(
+    WidgetsBinding.instance.addObserver(this);
+    _pulseController = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 2),
+      duration: const Duration(milliseconds: 2800),
     )..repeat(reverse: true);
-    _ringScale = Tween<double>(begin: 0.92, end: 1.0).animate(
-      CurvedAnimation(parent: _ringController, curve: Curves.easeInOut),
-    );
-
-    _shimmerController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    )..repeat();
-    _shimmerSlide = Tween<double>(begin: -1.0, end: 2.0).animate(
-      CurvedAnimation(parent: _shimmerController, curve: Curves.easeInOut),
-    );
+    _prepareCamera(requestPermission: true);
   }
 
-  // ── Permission + camera init ─────────────────────────────────────────
-  Future<void> _requestPermissionsAndInit() async {
-    // Request camera (+ storage so saves work on older Android).
-    final statuses = await [
-      Permission.camera,
-      Permission.photos,        // iOS photo library / Android READ_MEDIA_IMAGES
-      Permission.storage,       // Android ≤12 legacy storage
-    ].request();
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _cameraGeneration++;
+      _disposeCamera();
+    } else if (state == AppLifecycleState.resumed && _imagePath == null) {
+      _prepareCamera(requestPermission: false);
+    }
+  }
 
-    final cameraGranted =
-        statuses[Permission.camera] == PermissionStatus.granted;
+  Future<void> _prepareCamera({required bool requestPermission}) async {
+    if (!mounted) return;
+    final generation = ++_cameraGeneration;
+    setState(() {
+      _loadingCamera = true;
+      _cameraMessage = null;
+    });
+    await _disposeCamera();
+    if (!mounted || generation != _cameraGeneration) return;
 
-    if (!cameraGranted) {
-      if (mounted) setState(() => _cameraState = _CameraState.denied);
+    var status = await Permission.camera.status;
+    if (!mounted || generation != _cameraGeneration) return;
+    if (!status.isGranted && requestPermission) {
+      status = await Permission.camera.request();
+      if (!mounted || generation != _cameraGeneration) return;
+    }
+    if (!status.isGranted) {
+      if (!mounted) return;
+      setState(() {
+        _permanentlyDenied = status.isPermanentlyDenied || status.isRestricted;
+        _cameraMessage = 'Camera access is needed to capture a scan image.';
+        _loadingCamera = false;
+      });
       return;
     }
-
-    // Ensure cameras list is populated (may have been empty on startup).
-    List<CameraDescription> availCams = cameras;
-    if (availCams.isEmpty) {
-      try {
-        availCams = await availableCameras();
-        cameras = availCams;
-      } catch (_) {}
-    }
-
-    if (availCams.isEmpty) {
-      if (mounted) setState(() => _cameraState = _CameraState.unavailable);
-      return;
-    }
-
-    _controller = CameraController(
-      availCams[0],
-      ResolutionPreset.high,
-      enableAudio: false,
-    );
-    _initializeControllerFuture = _controller!.initialize();
 
     try {
-      await _initializeControllerFuture;
-      if (mounted) setState(() => _cameraState = _CameraState.ready);
-    } catch (e) {
-      debugPrint('Camera initialize error: $e');
-      if (mounted) setState(() => _cameraState = _CameraState.unavailable);
+      final available = await availableCameras();
+      if (available.isEmpty) throw StateError('No camera is available.');
+      final camera = available.firstWhere(
+        (item) => item.lensDirection == CameraLensDirection.back,
+        orElse: () => available.first,
+      );
+      Object? lastError;
+      for (final preset in [ResolutionPreset.medium, ResolutionPreset.low]) {
+        final controller = CameraController(
+          camera,
+          preset,
+          enableAudio: false,
+          imageFormatGroup: ImageFormatGroup.jpeg,
+        );
+        _controller = controller;
+        try {
+          await controller.initialize();
+          if (!mounted || generation != _cameraGeneration) {
+            if (identical(_controller, controller)) _controller = null;
+            await controller.dispose();
+            return;
+          }
+          setState(() {
+            _loadingCamera = false;
+            _cameraMessage = null;
+          });
+          return;
+        } catch (error) {
+          lastError = error;
+          if (identical(_controller, controller)) _controller = null;
+          try {
+            await controller.dispose();
+          } catch (_) {}
+          if (generation != _cameraGeneration) return;
+        }
+      }
+      debugPrint('[ScanScreen] Camera preview could not start: $lastError');
+      throw StateError('No supported preview configuration.');
+    } catch (error) {
+      if (!mounted || generation != _cameraGeneration) return;
+      setState(() {
+        _cameraMessage =
+            'This phone could not start the camera preview. Try again, or close and reopen Scan.';
+        _loadingCamera = false;
+      });
+    }
+  }
+
+  Future<void> _disposeCamera() async {
+    final controller = _controller;
+    _controller = null;
+    if (controller != null) {
+      if (_flashOn && controller.value.isInitialized) {
+        try {
+          await controller.setFlashMode(FlashMode.off);
+        } catch (_) {}
+      }
+      try {
+        await controller.dispose();
+      } catch (_) {}
+    }
+    _flashOn = false;
+  }
+
+  Future<void> _toggleFlash() async {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+    final enable = !_flashOn;
+    try {
+      await controller.setFlashMode(enable ? FlashMode.torch : FlashMode.off);
+      if (mounted) setState(() => _flashOn = enable);
+    } catch (_) {
+      _showMessage('Flash is not available on this camera.');
+    }
+  }
+
+  void _moveFocus(Offset localPosition, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final next = Offset(
+      (localPosition.dx / size.width).clamp(0.08, 0.92),
+      (localPosition.dy / size.height).clamp(0.08, 0.92),
+    );
+    setState(() => _focusCenter = next);
+  }
+
+  Future<void> _focusCamera(Offset localPosition, Size size) async {
+    _moveFocus(localPosition, size);
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+    final point = Offset(
+      (localPosition.dx / size.width).clamp(0.0, 1.0),
+      (localPosition.dy / size.height).clamp(0.0, 1.0),
+    );
+    try {
+      await controller.setFocusPoint(point);
+      await controller.setExposurePoint(point);
+    } catch (_) {
+      // Some camera devices do not expose tap-to-focus or exposure controls.
     }
   }
 
   @override
   void dispose() {
-    _controller?.dispose();
-    _ringController.dispose();
-    _shimmerController.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _pulseController.dispose();
+    _disposeCamera();
     super.dispose();
   }
 
-  // ── Capture + navigate to processing ─────────────────────────────────
-  Future<void> _captureAndAnalyse() async {
-    setState(() => _isCapturing = true);
-
+  Future<void> _capture() async {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
     try {
-      String imagePath = 'mock_image_path';
-
-      if (_cameraState == _CameraState.ready &&
-          _controller != null &&
-          _controller!.value.isInitialized) {
-        final image = await _controller!.takePicture();
-        imagePath = image.path;
+      final capture = await controller.takePicture();
+      await _disposeCamera();
+      await _checkImage(capture.path);
+      if (mounted && _imagePath == null) {
+        await _prepareCamera(requestPermission: false);
       }
-
-      // Kick off inference in the background (mock: just store imagePath early)
-      final inferenceService = ref.read(inferenceServiceProvider);
-      final result = await inferenceService.runInference(imagePath);
-
-      if (mounted) {
-        if (result != null) {
-          ref.read(analysisResultProvider.notifier).state = result;
-          // Navigate to processing screen — it will auto-advance to results
-          ref.read(navigationProvider.notifier).state = AppScreen.processing;
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Analysis failed. Please try again.')),
-          );
-          setState(() => _isCapturing = false);
-        }
-      }
-    } catch (e) {
-      debugPrint('Capture error: $e');
-      if (mounted) setState(() => _isCapturing = false);
+    } catch (error) {
+      await _disposeCamera();
+      _showMessage('Could not capture the image. Please try again.');
     }
   }
 
-  Future<void> _toggleFlash() async {
-    if (_controller == null || !_controller!.value.isInitialized) return;
+  Future<void> _checkImage(String path) async {
+    final report = await _qualityService.inspectFile(path);
+    if (!report.isUsable) {
+      try {
+        await File(path).delete();
+      } catch (_) {}
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Please retake the photo'),
+          content: Text(report.issues.join('\n\n')),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Try again'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _imagePath = path);
+  }
+
+  Future<void> _analyze() async {
+    final path = _imagePath;
+    if (path == null || _analyzing) return;
+    setState(() => _analyzing = true);
     try {
-      if (_isFlashOn) {
-        await _controller!.setFlashMode(FlashMode.off);
-        setState(() => _isFlashOn = false);
-      } else {
-        await _controller!.setFlashMode(FlashMode.torch);
-        setState(() => _isFlashOn = true);
+      await _disposeCamera();
+      final service = ref.read(inferenceServiceProvider);
+      await service.loadModel();
+      final result = await service.runInference(path);
+      if (result == null) {
+        throw StateError('The model could not analyze this image.');
       }
-    } catch (e) {
-      debugPrint('Flash error: $e');
+      ref.read(analysisResultProvider.notifier).state = result.copyWith(
+        focusRegion: _focusRegion(_focusCenter),
+      );
+      if (mounted) context.push(AppRoutes.results);
+    } catch (error) {
+      _showMessage(
+          'Analysis is unavailable right now. Your image was not analyzed. Please try again later.');
+    } finally {
+      if (mounted) setState(() => _analyzing = false);
     }
   }
 
-  // ──────────────────────────────────────────────────────────────────────
+  List<double> _focusRegion(Offset center) {
+    const halfWidth = 0.18;
+    const halfHeight = 0.14;
+    final left = (center.dx - halfWidth).clamp(0.0, 1.0);
+    final top = (center.dy - halfHeight).clamp(0.0, 1.0);
+    final right = (center.dx + halfWidth).clamp(0.0, 1.0);
+    final bottom = (center.dy + halfHeight).clamp(0.0, 1.0);
+    return [left, top, right, bottom];
+  }
+
+  Future<void> _retryPermission() async {
+    if (_permanentlyDenied) {
+      await openAppSettings();
+      return;
+    }
+    await _prepareCamera(requestPermission: true);
+  }
+
+  Future<void> _retake() async {
+    final previousPath = _imagePath;
+    setState(() => _imagePath = null);
+    _focusCenter = const Offset(0.5, 0.48);
+    if (previousPath != null) {
+      try {
+        await File(previousPath).delete();
+      } catch (_) {}
+    }
+    await _prepareCamera(requestPermission: false);
+  }
+
+  Future<void> _discardCapture() async {
+    final path = _imagePath;
+    setState(() => _imagePath = null);
+    if (path != null) {
+      try {
+        await File(path).delete();
+      } catch (_) {}
+    }
+    await _prepareCamera(requestPermission: false);
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   Widget build(BuildContext context) {
+    final controller = _controller;
+    final imagePath = _imagePath;
+    final text = Theme.of(context).textTheme;
+
     return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          // ── CAMERA / FALLBACK BACKGROUND ───────────────────────────
-          Positioned.fill(child: _buildBackground()),
-
-          // Top gradient fade
-          Positioned(
-            top: 0, left: 0, right: 0, height: 200,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.65),
-                    Colors.transparent,
-                  ],
-                ),
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.surface,
+        title: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(7),
+              child: Image.asset(
+                'assets/AI Dermatology Leaf Lens.png',
+                width: 26,
+                height: 26,
+                fit: BoxFit.cover,
               ),
             ),
-          ),
-
-          // Bottom gradient fade
-          Positioned(
-            bottom: 0, left: 0, right: 0, height: 280,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.bottomCenter,
-                  end: Alignment.topCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.75),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          // ── TOP BAR ─────────────────────────────────────────────
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: () {
-                      ref.read(navTabProvider.notifier).state = NavTab.home;
-                      ref.read(navigationProvider.notifier).state = AppScreen.home;
-                    },
-                    child: Container(
-                      width: 40, height: 40,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.15),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.2), width: 1),
-                      ),
-                      child: const Icon(Icons.close_rounded,
-                          color: Colors.white, size: 20),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Text(
-                    'ANALYSIS MODE',
-                    style: GoogleFonts.plusJakartaSans(
-                      color: Colors.white.withValues(alpha: 0.8),
-                      letterSpacing: 2.0,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const Spacer(),
-                  // Flash toggle button
-                  GestureDetector(
-                    onTap: _toggleFlash,
-                    child: Container(
-                      width: 40, height: 40,
-                      decoration: BoxDecoration(
-                        color: _isFlashOn ? Colors.white : Colors.white.withValues(alpha: 0.15),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.2), width: 1),
-                      ),
-                      child: Icon(
-                        _isFlashOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
-                        color: _isFlashOn ? Colors.black : Colors.white,
-                        size: 20,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  // Live indicator dot
-                  Container(
-                    width: 8, height: 8,
-                    decoration: BoxDecoration(
-                      color: _cameraState == _CameraState.ready
-                          ? AppColors.primaryContainer
-                          : Colors.orange,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: (_cameraState == _CameraState.ready
-                                  ? AppColors.primaryContainer
-                                  : Colors.orange)
-                              .withValues(alpha: 0.6),
-                          blurRadius: 8,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // ── PERMISSION DENIED / NO CAMERA overlays ───────────────
-          if (_cameraState == _CameraState.denied)
-            _buildOverlay(
-              icon: Icons.no_photography_outlined,
-              title: 'Camera Access Required',
-              body:
-                  'DermaLens needs the camera to capture skin lesions.\nPlease grant access in Settings.',
-              actionLabel: 'Open Settings',
-              onAction: () async {
-                await openAppSettings();
-                // Re-try init when user returns.
-                setState(() => _cameraState = _CameraState.requesting);
-                _requestPermissionsAndInit();
-              },
-            )
-          else if (_cameraState == _CameraState.unavailable)
-            _buildOverlay(
-              icon: Icons.videocam_off_outlined,
-              title: 'Camera Unavailable',
-              body:
-                  'No camera was found on this device.\nYou can still run a demo analysis.',
-              actionLabel: 'Run Demo',
-              onAction: _captureAndAnalyse,
-            )
-          else if (_cameraState == _CameraState.requesting)
-            const Center(
-              child: CircularProgressIndicator(
-                  color: AppColors.primaryContainer),
-            )
-          else ...[
-            // ── SCANNING RING ───────────────────────────────────
-            Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AnimatedBuilder(
-                    animation: _ringScale,
-                    builder: (_, __) => Transform.scale(
-                      scale: _ringScale.value,
-                      child: SizedBox(
-                        width: 280, height: 280,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Container(
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: AppColors.primaryContainer
-                                    .withValues(alpha: 0.12),
-                                border: Border.all(
-                                  color: AppColors.primaryContainer
-                                      .withValues(alpha: 0.45),
-                                  width: 1.5,
-                                ),
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: 0.25),
-                                    width: 1,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            // Shimmer scan line
-                            ClipOval(
-                              child: AnimatedBuilder(
-                                animation: _shimmerSlide,
-                                builder: (_, __) => Transform.translate(
-                                  offset: Offset(
-                                      0, _shimmerSlide.value * 140 - 140),
-                                  child: Container(
-                                    height: 2,
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: [
-                                          Colors.transparent,
-                                          AppColors.primaryContainer
-                                              .withValues(alpha: 0.8),
-                                          Colors.transparent,
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      _isCapturing
-                          ? 'Analysing specimen…'
-                          : 'Frame the lesion within the circle',
-                      style: GoogleFonts.plusJakartaSans(
-                        color: Colors.white.withValues(alpha: 0.85),
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // ── SHUTTER BUTTON ──────────────────────────────────
-            Positioned(
-              bottom: 52, left: 0, right: 0,
-              child: Column(
-                children: [
-                  GestureDetector(
-                    onTap: _isCapturing ? null : _captureAndAnalyse,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      width: _isCapturing ? 70 : 80,
-                      height: _isCapturing ? 70 : 80,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white,
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.primaryContainer
-                                .withValues(alpha: 0.4),
-                            blurRadius: 24,
-                            spreadRadius: 2,
-                          ),
-                        ],
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(5),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: _isCapturing
-                                ? AppColors.primaryContainer
-                                : Colors.transparent,
-                            border: Border.all(
-                              color: _isCapturing
-                                  ? AppColors.primaryContainer
-                                  : Colors.black,
-                              width: 2.5,
-                            ),
-                          ),
-                          child: _isCapturing
-                              ? const Center(
-                                  child: SizedBox(
-                                    width: 24, height: 24,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      color: AppColors.onPrimaryContainer,
-                                    ),
-                                  ),
-                                )
-                              : null,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'TAP TO ANALYSE',
-                    style: GoogleFonts.plusJakartaSans(
-                      color: Colors.white.withValues(alpha: 0.6),
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.8,
-                    ),
-                  ),
-                ],
+            const SizedBox(width: 8),
+            Text(
+              'DermaLens',
+              style: text.titleLarge?.copyWith(
+                fontStyle: FontStyle.italic,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'About this research prototype',
+            onPressed: () => context.push(AppRoutes.about),
+            icon: const Icon(Icons.info_outline_rounded,
+                color: AppColors.primary),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+        children: [
+          // ── Editorial Header (Stitch) ─────────────────────────────────
+          Text(
+            imagePath == null ? 'Skin Scan' : 'Review Capture',
+            style: text.headlineLarge?.copyWith(
+              fontSize: 28,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.5,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            imagePath == null
+                ? 'Align the area of interest to begin your analysis.'
+                : 'Check that the area is in focus and well lit before running the experimental model.',
+            style: text.bodyMedium?.copyWith(
+              color: AppColors.onSurfaceVariant,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 22),
+
+          // ── Square Dashed Viewfinder (Stitch) ─────────────────────────
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 340),
+              child: AspectRatio(
+                aspectRatio: 1.0,
+                child: CustomPaint(
+                  foregroundPainter: const _DashedBorderPainter(
+                    color: AppColors.earthyTan,
+                    radius: 32,
+                    strokeWidth: 2.5,
+                    dashLength: 10,
+                    gapLength: 10,
+                  ),
+                  child: Container(
+                    margin: const EdgeInsets.all(4),
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(28),
+                    ),
+                    child: imagePath != null
+                        ? Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Semantics(
+                                image: true,
+                                label: 'Captured skin image for review',
+                                child: Image.file(
+                                  File(imagePath),
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                              _focusGesture(isLive: false),
+                            ],
+                          )
+                        : _loadingCamera
+                            ? const Center(child: CircularProgressIndicator())
+                            : controller != null &&
+                                    controller.value.isInitialized
+                                ? Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      Semantics(
+                                        image: true,
+                                        label:
+                                            'Live camera preview. Move the manual guide over the spot and tap to focus.',
+                                        child: CameraPreview(controller),
+                                      ),
+                                      _focusGesture(isLive: true),
+                                      Positioned(
+                                        top: 12,
+                                        right: 12,
+                                        child: IconButton.filledTonal(
+                                          tooltip: _flashOn
+                                              ? 'Turn flash off'
+                                              : 'Turn flash on',
+                                          style: IconButton.styleFrom(
+                                            backgroundColor: Colors.black
+                                                .withValues(alpha: 0.55),
+                                            foregroundColor: Colors.white,
+                                          ),
+                                          onPressed: _toggleFlash,
+                                          icon: Icon(_flashOn
+                                              ? Icons.flash_on_rounded
+                                              : Icons.flash_off_rounded),
+                                        ),
+                                      ),
+                                      const Positioned(
+                                        bottom: 14,
+                                        left: 16,
+                                        right: 16,
+                                        child: IgnorePointer(
+                                          child: Text(
+                                            'Position lesion within frame',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              shadows: [
+                                                Shadow(
+                                                  color: Colors.black54,
+                                                  blurRadius: 6,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : _CameraUnavailable(
+                                    message:
+                                        _cameraMessage ?? 'Camera unavailable.',
+                                    actionLabel: _permanentlyDenied
+                                        ? 'Open settings'
+                                        : 'Try again',
+                                    onAction: _retryPermission,
+                                  ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Manual guide only — tap or drag inside the frame to mark your area. This app does not automatically detect lesions.',
+            textAlign: TextAlign.center,
+            style: text.bodySmall?.copyWith(color: AppColors.onSurfaceVariant),
+          ),
+          const SizedBox(height: 22),
+
+          // ── Action Cluster (Stitch) ───────────────────────────────────
+          if (imagePath == null) ...[
+            FilledButton.icon(
+              onPressed: _loadingCamera || controller == null ? null : _capture,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.onSurface,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(double.infinity, 58),
+                shape: const StadiumBorder(),
+                textStyle: text.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+              icon: const Icon(Icons.center_focus_weak_rounded),
+              label: const Text('Scan Now'),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () => context.push(AppRoutes.symptomNotes),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primaryContainer,
+                foregroundColor: AppColors.onPrimaryContainer,
+                minimumSize: const Size(double.infinity, 52),
+                shape: const StadiumBorder(),
+                textStyle: text.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              icon: const Icon(Icons.edit_note_rounded),
+              label: const Text('Add Symptom Notes'),
+            ),
+          ] else ...[
+            FilledButton.icon(
+              onPressed: _analyzing ? null : _analyze,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.onSurface,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(double.infinity, 58),
+                shape: const StadiumBorder(),
+              ),
+              icon: _analyzing
+                  ? const SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.science_outlined),
+              label: Text(
+                  _analyzing ? 'Running research model…' : 'Run Experiment'),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _analyzing ? null : _retake,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primaryContainer,
+                foregroundColor: AppColors.onPrimaryContainer,
+                minimumSize: const Size(double.infinity, 52),
+                shape: const StadiumBorder(),
+              ),
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Retake Photo'),
+            ),
+            const SizedBox(height: 6),
+            TextButton.icon(
+              onPressed: _analyzing ? null : _discardCapture,
+              icon: const Icon(Icons.delete_outline_rounded),
+              label: const Text('Discard image'),
+            ),
+          ],
+          const SizedBox(height: 24),
+
+          // ── Dermatologist Tip Card (Stitch Chestnut) ──────────────────
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: AppColors.chestnut,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.lightbulb_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'DERMATOLOGIST TIP',
+                        style: text.labelSmall?.copyWith(
+                          color: Colors.white.withValues(alpha: 0.8),
+                          letterSpacing: 1.4,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Ensure good lighting for best results. Indirect sunlight is ideal.',
+                        style: text.bodyMedium?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w500,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // ── Research Limitation Safeguard ─────────────────────────────
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.primaryFixed.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Text(
+              'Research limitation: model scores are experimental and not calibrated probabilities. The held-out DDI evaluation found no reliable ranking signal for FST V-VI (AUC 0.484; 95% CI 0.382-0.585). Capture modality also affected outputs. Do not use scores to diagnose or rule out a concern.',
+              style: text.bodySmall?.copyWith(height: 1.4),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  // ── Helpers ─────────────────────────────────────────────────────────
-  Widget _buildBackground() {
-    if (_cameraState == _CameraState.ready &&
-        _controller != null &&
-        _controller!.value.isInitialized) {
-      return CameraPreview(_controller!);
-    }
-    // Dark fallback viewfinder
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment.center,
-          radius: 0.9,
-          colors: [Color(0xFF1a1a2e), Colors.black],
-        ),
-      ),
-      child: CustomPaint(painter: _GridPainter()),
-    );
-  }
-
-  Widget _buildOverlay({
-    required IconData icon,
-    required String title,
-    required String body,
-    required String actionLabel,
-    required VoidCallback onAction,
-  }) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 40),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: Colors.white54, size: 64),
-            const SizedBox(height: 20),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: GoogleFonts.plusJakartaSans(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-              ),
+  Widget _focusGesture({required bool isLive}) => Positioned.fill(
+        child: LayoutBuilder(
+          builder: (context, constraints) => GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onPanDown: (details) {
+              final size = Size(constraints.maxWidth, constraints.maxHeight);
+              if (isLive) {
+                _focusCamera(details.localPosition, size);
+              } else {
+                _moveFocus(details.localPosition, size);
+              }
+            },
+            onPanUpdate: (details) => _moveFocus(
+              details.localPosition,
+              Size(constraints.maxWidth, constraints.maxHeight),
             ),
-            const SizedBox(height: 12),
-            Text(
-              body,
-              textAlign: TextAlign.center,
-              style: GoogleFonts.plusJakartaSans(
-                color: Colors.white60,
-                fontSize: 14,
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 32),
-            GestureDetector(
-              onTap: onAction,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 28, vertical: 14),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryContainer,
-                  borderRadius: BorderRadius.circular(14),
+            child: AnimatedBuilder(
+              animation: _pulseController,
+              builder: (context, _) => CustomPaint(
+                painter: _FocusGuidePainter(
+                  center: _focusCenter,
+                  pulse: _pulseController.value,
                 ),
-                child: Text(
-                  actionLabel,
-                  style: GoogleFonts.plusJakartaSans(
-                    color: AppColors.onPrimaryContainer,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                  ),
-                ),
+                child: const SizedBox.expand(),
               ),
             ),
-          ],
+          ),
         ),
-      ),
-    );
-  }
+      );
 }
 
-// ── Camera state enum ─────────────────────────────────────────────────────
-enum _CameraState { requesting, denied, unavailable, ready }
+class _DashedBorderPainter extends CustomPainter {
+  const _DashedBorderPainter({
+    required this.color,
+    required this.radius,
+    required this.strokeWidth,
+    required this.dashLength,
+    required this.gapLength,
+  });
 
-// ── Subtle grid background painter ───────────────────────────────────────
-class _GridPainter extends CustomPainter {
+  final Color color;
+  final double radius;
+  final double strokeWidth;
+  final double dashLength;
+  final double gapLength;
+
   @override
   void paint(Canvas canvas, Size size) {
+    final rrect = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      Radius.circular(radius),
+    );
+    final path = Path()..addRRect(rrect);
     final paint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.03)
-      ..strokeWidth = 1;
-    const step = 40.0;
-    for (double x = 0; x < size.width; x += step) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-    }
-    for (double y = 0; y < size.height; y += step) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+
+    for (final metric in path.computeMetrics()) {
+      double distance = 0;
+      while (distance < metric.length) {
+        final next = math.min(distance + dashLength, metric.length);
+        canvas.drawPath(metric.extractPath(distance, next), paint);
+        distance += dashLength + gapLength;
+      }
     }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter _) => false;
+  bool shouldRepaint(_DashedBorderPainter oldDelegate) =>
+      oldDelegate.color != color ||
+      oldDelegate.radius != radius ||
+      oldDelegate.strokeWidth != strokeWidth;
+}
+
+class _FocusGuidePainter extends CustomPainter {
+  const _FocusGuidePainter({required this.center, required this.pulse});
+
+  final Offset center;
+  final double pulse;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final point = Offset(center.dx * size.width, center.dy * size.height);
+    final baseRadius = size.shortestSide * 0.27;
+    final outerRadius = baseRadius * (1.0 + 0.05 * pulse);
+    final innerRadius = baseRadius * 0.90;
+
+    final outerPaint = Paint()
+      ..color = AppColors.earthyTan.withValues(alpha: 0.65 + 0.25 * pulse)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0;
+
+    final glowPaint = Paint()
+      ..color = Colors.black.withValues(alpha: 0.22)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5.0;
+
+    final innerPaint = Paint()
+      ..color = const Color(0xFFE5EDC2).withValues(alpha: 0.45)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+
+    canvas.drawCircle(point, outerRadius, glowPaint);
+    canvas.drawCircle(point, outerRadius, outerPaint);
+    canvas.drawCircle(point, innerRadius, innerPaint);
+
+    final crosshair = Paint()
+      ..color = const Color(0xFFE5EDC2).withValues(alpha: 0.85)
+      ..strokeWidth = 1.5;
+    canvas.drawLine(point.translate(-8, 0), point.translate(8, 0), crosshair);
+    canvas.drawLine(point.translate(0, -8), point.translate(0, 8), crosshair);
+  }
+
+  @override
+  bool shouldRepaint(_FocusGuidePainter oldDelegate) =>
+      oldDelegate.center != center || oldDelegate.pulse != pulse;
+}
+
+class _CameraUnavailable extends StatelessWidget {
+  const _CameraUnavailable({
+    required this.message,
+    required this.actionLabel,
+    required this.onAction,
+  });
+
+  final String message;
+  final String actionLabel;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: AppColors.onSurface,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.no_photography_outlined,
+                  color: Colors.white70, size: 44),
+              const SizedBox(height: 14),
+              Text(message,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white)),
+              const SizedBox(height: 14),
+              OutlinedButton(
+                onPressed: onAction,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white54),
+                ),
+                child: Text(actionLabel),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

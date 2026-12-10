@@ -1,281 +1,431 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
-import '../theme/app_theme.dart';
+import 'package:go_router/go_router.dart';
 
-class HistoryScreen extends ConsumerWidget {
+import 'package:dermalens_app/app_router.dart';
+import 'package:dermalens_app/data/lesion_classes.dart';
+import 'package:dermalens_app/models/analysis_result.dart';
+import 'package:dermalens_app/providers/analysis_provider.dart';
+import 'package:dermalens_app/providers/history_provider.dart';
+import 'package:dermalens_app/theme/app_theme.dart';
+
+/// Filter categories shown in the chip row.
+enum _HistoryFilter { all, highRisk, benign, recent }
+
+class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
 
-  static const List<Map<String, dynamic>> _scans = [
-    {'label': 'Basal Cell Carcinoma', 'date': 'May 11, 2026', 'conf': 0.87, 'malignant': true},
-    {'label': 'Melanocytic Nevus',    'date': 'May 9, 2026',  'conf': 0.74, 'malignant': false},
-    {'label': 'Actinic Keratosis',    'date': 'May 5, 2026',  'conf': 0.61, 'malignant': false},
-    {'label': 'Melanoma',             'date': 'Apr 28, 2026', 'conf': 0.55, 'malignant': true},
-    {'label': 'Dermatofibroma',       'date': 'Apr 20, 2026', 'conf': 0.82, 'malignant': false},
-  ];
+  @override
+  ConsumerState<HistoryScreen> createState() => _HistoryScreenState();
+}
+
+class _HistoryScreenState extends ConsumerState<HistoryScreen> {
+  _HistoryFilter _filter = _HistoryFilter.all;
+  final _searchController = TextEditingController();
+  String _query = '';
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<AnalysisResult> _filtered(List<AnalysisResult> scans) {
+    var list = scans;
+    // Search
+    if (_query.isNotEmpty) {
+      final q = _query.toLowerCase();
+      list = list.where((s) {
+        final label = s.predictedClassIndex >= 0 &&
+                s.predictedClassIndex < lesionClasses.length
+            ? lesionClasses[s.predictedClassIndex].title.toLowerCase()
+            : '';
+        return label.contains(q);
+      }).toList();
+    }
+    // Filter chip
+    switch (_filter) {
+      case _HistoryFilter.highRisk:
+        list = list
+            .where((s) => s.predictedClassIndex >= 0 &&
+                s.predictedClassIndex <= 3)
+            .toList();
+        break;
+      case _HistoryFilter.benign:
+        list = list
+            .where((s) => s.predictedClassIndex >= 4 &&
+                s.predictedClassIndex <= 7)
+            .toList();
+        break;
+      case _HistoryFilter.recent:
+        final cutoff =
+            DateTime.now().subtract(const Duration(days: 7));
+        list = list.where((s) => s.date.isAfter(cutoff)).toList();
+        break;
+      case _HistoryFilter.all:
+        break;
+    }
+    return list;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scans = ref.watch(historyProvider);
+    final ready = ref.read(historyProvider.notifier).ready;
+    final text = Theme.of(context).textTheme;
+
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      appBar: AppBar(
+        title: const Text('Scan History'),
+        actions: [
+          if (scans.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.delete_sweep_rounded),
+              tooltip: 'Clear all scans',
+              onPressed: () => _confirmClear(context, ref),
+            ),
+        ],
+      ),
+      body: FutureBuilder<void>(
+        future: ready,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (scans.isEmpty) {
+            return _EmptyHistory(onScan: () => context.go(AppRoutes.scan));
+          }
+
+          final filtered = _filtered(scans);
+
+          return Column(
             children: [
-              Text('Your Skin Health',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 26, fontWeight: FontWeight.w800,
-                    color: AppColors.walnut, letterSpacing: -0.5)),
-              const SizedBox(height: 20),
-
-              // ── STREAK CARD ───────────────────────────────────
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: AppColors.sage,
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: Row(
-                  children: [
-                    const Text('🔥', style: TextStyle(fontSize: 36)),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('7 Day Streak',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 20, fontWeight: FontWeight.w800,
-                                color: AppColors.onPrimaryContainer)),
-                          Text('Keep monitoring for early detection.',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 12, color: AppColors.onPrimaryContainer.withValues(alpha: 0.75))),
-                        ],
-                      ),
+              // ── Search bar ──────────────────────────────────────────
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: (v) => setState(() => _query = v),
+                  decoration: InputDecoration(
+                    hintText: 'Search scans…',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    filled: true,
+                    fillColor: AppColors.surfaceContainerLowest,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(99),
+                      borderSide: BorderSide.none,
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // ── STAT PILLS ────────────────────────────────────
-              const Row(
-                children: [
-                  _StatPill(label: 'Total Scans', value: '12'),
-                  SizedBox(width: 10),
-                  _StatPill(label: 'Malignant Flags', value: '2', danger: true),
-                  SizedBox(width: 10),
-                  _StatPill(label: 'Benign Results', value: '10'),
-                ],
-              ),
-              const SizedBox(height: 20),
-
-              // ── CALENDAR HEATMAP ─────────────────────────────
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceContainer,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('MAY 2026', style: Theme.of(context).textTheme.labelMedium),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 5, runSpacing: 5,
-                      children: List.generate(31, (i) {
-                        final scanned = [5, 9, 11, 18, 21, 25, 28].contains(i + 1);
-                        return Container(
-                          width: 30, height: 30,
-                          decoration: BoxDecoration(
-                            color: scanned
-                                ? AppColors.sage
-                                : AppColors.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text('${i + 1}',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 10, fontWeight: FontWeight.w700,
-                                color: scanned
-                                    ? AppColors.onPrimaryContainer
-                                    : AppColors.onSurfaceVariant,
-                              )),
-                        );
-                      }),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // ── SCAN ACTIVITY CHART ───────────────────────────
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('SCAN ACTIVITY', style: Theme.of(context).textTheme.labelMedium),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      height: 80,
-                      child: CustomPaint(
-                        size: const Size(double.infinity, 80),
-                        painter: _LineChartPainter(),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // ── HISTORY LIST ──────────────────────────────────
-              Text('Past Scans', style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 12),
-              ..._scans.map((scan) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(20),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20, vertical: 14),
                   ),
+                ),
+              ),
+              // ── Filter chips ────────────────────────────────────────
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      Container(
-                        width: 52, height: 52,
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: const Icon(Icons.image_rounded, color: AppColors.outline, size: 24),
+                      _FilterChip(
+                        label: 'All Scans',
+                        selected: _filter == _HistoryFilter.all,
+                        onTap: () =>
+                            setState(() => _filter = _HistoryFilter.all),
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(scan['label'] as String,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 13, fontWeight: FontWeight.w700)),
-                            const SizedBox(height: 3),
-                            Text('${scan['date']}  ·  ${((scan['conf'] as double) * 100).round()}%',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11, color: AppColors.onSurfaceVariant)),
-                          ],
-                        ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'High Risk',
+                        selected: _filter == _HistoryFilter.highRisk,
+                        onTap: () => setState(
+                            () => _filter = _HistoryFilter.highRisk),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: scan['malignant'] == true ? AppColors.malignantBg : AppColors.benignBg,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          scan['malignant'] == true ? 'Malignant' : 'Benign',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 10, fontWeight: FontWeight.w800,
-                            color: scan['malignant'] == true ? AppColors.malignant : AppColors.benign,
-                          ),
-                        ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'Benign',
+                        selected: _filter == _HistoryFilter.benign,
+                        onTap: () => setState(
+                            () => _filter = _HistoryFilter.benign),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'Recent',
+                        selected: _filter == _HistoryFilter.recent,
+                        onTap: () => setState(
+                            () => _filter = _HistoryFilter.recent),
                       ),
                     ],
                   ),
                 ),
-              )),
+              ),
+              // ── List ────────────────────────────────────────────────
+              Expanded(
+                child: filtered.isEmpty
+                    ? Center(
+                        child: Text('No scans match.',
+                            style: text.bodyMedium?.copyWith(
+                                color: AppColors.onSurfaceVariant)),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                        itemCount: filtered.length,
+                        itemBuilder: (context, index) {
+                          final scan = filtered[index];
+                          final isMalignant =
+                              scan.predictedClassIndex >= 0 &&
+                                  scan.predictedClassIndex <= 3;
+                          final label = scan.predictedClassIndex >= 0 &&
+                                  scan.predictedClassIndex <
+                                      lesionClasses.length
+                              ? lesionClasses[scan.predictedClassIndex]
+                                  .title
+                              : 'No ranked output';
+                          return Padding(
+                            padding:
+                                const EdgeInsets.only(bottom: 10),
+                            child: _HistoryCard(
+                              scan: scan,
+                              label: label,
+                              isMalignant: isMalignant,
+                              onTap: () {
+                                ref
+                                    .read(analysisResultProvider
+                                        .notifier)
+                                    .state = scan;
+                                context.push(AppRoutes.results);
+                              },
+                            ),
+                          );
+                        },
+                      ),
+              ),
             ],
-          ),
-        ),
+          );
+        },
       ),
     );
   }
+
+  Future<void> _confirmClear(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Clear History?'),
+        content:
+            const Text('This will delete all saved scans permanently.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Clear All'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      ref.read(historyProvider.notifier).clearHistory();
+    }
+  }
 }
 
-class _StatPill extends StatelessWidget {
+// ─────────────────────────────────────────────────────────────────────────────
+// History Card — Stitch "chestnut" card style
+// ─────────────────────────────────────────────────────────────────────────────
+class _HistoryCard extends StatelessWidget {
+  const _HistoryCard({
+    required this.scan,
+    required this.label,
+    required this.isMalignant,
+    required this.onTap,
+  });
+
+  final AnalysisResult scan;
   final String label;
-  final String value;
-  final bool danger;
-  const _StatPill({required this.label, required this.value, this.danger = false});
+  final bool isMalignant;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
+    final text = Theme.of(context).textTheme;
+    final badgeColor =
+        isMalignant ? AppColors.malignant : AppColors.primary;
+    final badgeLabel = isMalignant ? 'HIGH RISK' : 'BENIGN';
+
+    return GestureDetector(
+      onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: danger ? AppColors.malignantBg : AppColors.surfaceContainer,
+          color: AppColors.chestnut,
           borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.08),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
-        child: Column(
+        child: Row(
           children: [
-            Text(value,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 20, fontWeight: FontWeight.w800,
-                  color: danger ? AppColors.malignant : AppColors.onSurface)),
-            const SizedBox(height: 2),
-            Text(label,
-                textAlign: TextAlign.center,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 9, fontWeight: FontWeight.w600,
-                  color: danger ? AppColors.malignant : AppColors.onSurfaceVariant)),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.file(
+                File(scan.imagePath),
+                width: 64,
+                height: 64,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Container(
+                  width: 64,
+                  height: 64,
+                  color: AppColors.surfaceContainerHighest,
+                  child: const Icon(Icons.image_outlined,
+                      color: Colors.white54),
+                ),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(label,
+                            style: text.titleSmall
+                                ?.copyWith(color: Colors.white),
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                      Text(_dateShort(scan.date),
+                          style: text.bodySmall
+                              ?.copyWith(color: Colors.white60)),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: badgeColor,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(badgeLabel,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                        )),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Icon(Icons.chevron_right, color: Colors.white38),
           ],
         ),
       ),
     );
   }
+
+  String _dateShort(DateTime date) =>
+      '${_mon(date.month)} ${date.day}';
+
+  String _mon(int m) => const [
+        '',
+        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+      ][m];
 }
 
-class _LineChartPainter extends CustomPainter {
-  static const List<double> _values = [2, 3, 1, 4, 2, 5, 3, 4, 6, 3, 4, 5];
+// ─────────────────────────────────────────────────────────────────────────────
+// Filter chip
+// ─────────────────────────────────────────────────────────────────────────────
+class _FilterChip extends StatelessWidget {
+  const _FilterChip(
+      {required this.label,
+      required this.selected,
+      required this.onTap});
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = AppColors.primary
-      ..strokeWidth = 2.5
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding:
+              const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected
+                ? AppColors.primaryContainer
+                : AppColors.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(99),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight:
+                  selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected
+                  ? AppColors.onPrimaryContainer
+                  : AppColors.onSurfaceVariant,
+            ),
+          ),
+        ),
+      );
+}
 
-    final fillPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter, end: Alignment.bottomCenter,
-        colors: [AppColors.sage.withValues(alpha: 0.4), Colors.transparent],
-      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height))
-      ..style = PaintingStyle.fill;
+// ─────────────────────────────────────────────────────────────────────────────
+// Empty state
+// ─────────────────────────────────────────────────────────────────────────────
+class _EmptyHistory extends StatelessWidget {
+  const _EmptyHistory({required this.onScan});
+  final VoidCallback onScan;
 
-    final maxV = _values.reduce((a, b) => a > b ? a : b);
-    final step = size.width / (_values.length - 1);
-
-    final path = Path();
-    final fillPath = Path();
-
-    for (int i = 0; i < _values.length; i++) {
-      final x = i * step;
-      final y = size.height - (_values[i] / maxV) * size.height;
-      if (i == 0) {
-        path.moveTo(x, y);
-        fillPath.moveTo(x, size.height);
-        fillPath.lineTo(x, y);
-      } else {
-        path.lineTo(x, y);
-        fillPath.lineTo(x, y);
-      }
-    }
-    fillPath.lineTo(size.width, size.height);
-    fillPath.close();
-
-    canvas.drawPath(fillPath, fillPaint);
-    canvas.drawPath(path, paint);
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircleAvatar(
+            radius: 44,
+            backgroundColor: AppColors.surfaceContainer,
+            child: const Icon(Icons.eco_rounded,
+                color: AppColors.primary, size: 36),
+          ),
+          const SizedBox(height: 16),
+          Text('No scans yet.',
+              style: text.titleMedium),
+          const SizedBox(height: 6),
+          Text(
+            'Start your first scan to begin\nmonitoring your skin health.',
+            style: text.bodySmall
+                ?.copyWith(color: AppColors.onSurfaceVariant),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 20),
+          FilledButton(
+            onPressed: onScan,
+            style: FilledButton.styleFrom(
+              shape: const StadiumBorder(),
+              minimumSize: const Size(180, 48),
+            ),
+            child: const Text('Start Scan'),
+          ),
+        ],
+      ),
+    );
   }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter _) => false;
 }

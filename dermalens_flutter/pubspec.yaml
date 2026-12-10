@@ -1,6 +1,6 @@
 name: dermalens_app
-description: A premium skin health application with a Tactile Apothecary aesthetic.
-version: 1.0.0+1
+description: Academic skin-lesion image research prototype for education.
+version: 1.0.1+2
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -8,23 +8,42 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  crypto: ^3.0.6
+  archive: ^4.4.0 # image 4.11+ uses ZLibDecoder.decodeLazy
   flutter_riverpod: ^2.4.9
   google_fonts: ^6.1.0
   flutter_svg: ^2.0.9
   camera: ^0.11.0
   permission_handler: ^11.3.0
+  go_router: ^14.8.1
+  path_provider: ^2.1.5
   shared_preferences: ^2.5.5
-  tflite_flutter: ^0.11.0   # Real on-device inference via TFLite C API (0.10.x breaks on Dart ≥3.4: UnmodifiableUint8ListView removed)
+  tflite_flutter: ^0.12.1   # Bumped for better AGP 9 / Java 17 compatibility
   image: ^4.1.7             # Pixel-level image decode/resize for preprocessing
+  url_launcher: ^6.3.2
+  pdf: ^3.13.1
+  printing: ^5.15.1
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^3.0.0
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
+  generate: true
   uses-material-design: true
   assets:
     - assets/labels.txt
     - assets/fairdermnet_int8.tflite     # INT8-quantized model (<6 MB)
-    - assets/threshold_config.json       # Clinical threshold + metadata
+    - assets/model_manifest.json
+    - "assets/AI Dermatology Leaf Lens.png"
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/AI Dermatology Leaf Lens.png"
+  adaptive_icon_background: "#FCF9F2"
+  adaptive_icon_foreground: "assets/AI Dermatology Leaf Lens.png"

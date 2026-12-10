@@ -1,0 +1,18 @@
+{
+  "@@locale": "en",
+  "appTitle": "DermaLens",
+  "welcomeTagline": "A research project for learning about skin lesions.",
+  "researchModel": "Experimental model",
+  "researchModelBody": "The app can run an experimental image model, but it withholds the model’s class and malignancy outputs because evaluation does not support reliable personal interpretation.",
+  "healthFirst": "Your health comes first",
+  "healthFirstBody": "Do not use this app to rule out a concern or delay professional care. A clinician can assess your skin in context.",
+  "continueLabel": "Continue",
+  "noAccount": "No account or profile setup is required.",
+  "noMedicalResult": "No medical result is shown",
+  "fstLimitationTitle": "Documented skin-tone limitation",
+  "fstLimitationBody": "On the held-out DDI evaluation subset for FST V–VI (n=207), malignancy-ranking AUC was 0.484 (95% CI 0.382–0.585), showing no reliable ranking signal. This group-level research result is not an estimate about you or this image.",
+  "learn": "Learn",
+  "home": "Home",
+  "scan": "Scan",
+  "profile": "Profile"
+}

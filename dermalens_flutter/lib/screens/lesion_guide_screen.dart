@@ -1,261 +1,234 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
-import '../providers/navigation_provider.dart';
-import '../theme/app_theme.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-class LesionGuideScreen extends ConsumerStatefulWidget {
+import 'package:dermalens_app/data/lesion_classes.dart';
+import 'package:dermalens_app/theme/app_theme.dart';
+
+/// Lesion Guide — 2-column card grid (strictly 8 classes, NO Bowen's Disease).
+/// No clinical photographs — uses colored icon tiles per GEMINI.md rules.
+class LesionGuideScreen extends StatefulWidget {
   const LesionGuideScreen({super.key});
+
   @override
-  ConsumerState<LesionGuideScreen> createState() => _LesionGuideScreenState();
+  State<LesionGuideScreen> createState() => _LesionGuideScreenState();
 }
 
-class _LesionGuideScreenState extends ConsumerState<LesionGuideScreen> {
-  String _filter = 'All';
-  Map<String, dynamic>? _selected;
+enum _LesionFilter { all, malignant, benign }
 
-  static const List<Map<String, dynamic>> _lesions = [
-    {'code': 'MEL', 'name': 'Melanoma', 'type': 'Malignant',
-     'desc': 'The most dangerous form of skin cancer. Develops in melanin-producing cells.',
-     'warning': 'Irregular borders, multiple colours, rapid growth.',
-     'urgency': 'Immediate — consult a specialist within days.'},
-    {'code': 'BCC', 'name': 'Basal Cell Carcinoma', 'type': 'Malignant',
-     'desc': 'Slow-growing cancer arising in basal skin cells. Rarely spreads.',
-     'warning': 'Pearly bump, flat scar-like lesion, bleeding sore.',
-     'urgency': 'Urgent — see a dermatologist within weeks.'},
-    {'code': 'SCC', 'name': 'Squamous Cell Carcinoma', 'type': 'Malignant',
-     'desc': 'Cancer of the squamous cells. Can spread if untreated.',
-     'warning': 'Firm red nodule, scaly patch, new sore.',
-     'urgency': 'Urgent — see a dermatologist within weeks.'},
-    {'code': 'AK', 'name': 'Actinic Keratosis', 'type': 'Precancerous',
-     'desc': 'Rough, scaly patch from sun damage. May develop into cancer.',
-     'warning': 'Rough patch, burning sensation, hard waxy surface.',
-     'urgency': 'Schedule — see a dermatologist within a month.'},
-    {'code': 'NV', 'name': 'Melanocytic Nevi', 'type': 'Benign',
-     'desc': 'Common mole — a cluster of pigmented cells. Usually harmless.',
-     'warning': 'Watch for ABCDE changes.',
-     'urgency': 'Routine — annual skin check recommended.'},
-    {'code': 'BKL', 'name': 'Benign Keratosis', 'type': 'Benign',
-     'desc': 'Non-cancerous growths that look like warts or moles.',
-     'warning': 'Usually no concern; monitor for changes.',
-     'urgency': 'Routine — no immediate action required.'},
-    {'code': 'DF', 'name': 'Dermatofibroma', 'type': 'Benign',
-     'desc': 'Harmless fibrous nodule, usually on legs.',
-     'warning': 'Firm bump, may dimple when squeezed.',
-     'urgency': 'Routine — treatment only if symptomatic.'},
-    {'code': 'VASC', 'name': 'Vascular Lesion', 'type': 'Benign',
-     'desc': 'Growths made of blood vessels. Usually harmless, like cherry angiomas.',
-     'warning': 'Bright red, blue or purple, may bleed if injured.',
-     'urgency': 'Routine — cosmetic treatment optional.'},
-  ];
+class _LesionGuideScreenState extends State<LesionGuideScreen> {
+  _LesionFilter _filter = _LesionFilter.all;
 
-  Color _badgeColor(String type) {
-    if (type == 'Malignant') return AppColors.malignant;
-    if (type == 'Precancerous') return const Color(0xFFE65100);
-    return AppColors.benign;
-  }
+  static final _aadAbcde = Uri.parse(
+      'https://www.aad.org/public/diseases/skin-cancer/abcdes-melanoma');
+  static final _nhsMelanoma = Uri.parse(
+      'https://www.nhs.uk/conditions/melanoma-skin-cancer/symptoms/');
 
-  Color _badgeBg(String type) {
-    if (type == 'Malignant') return AppColors.malignantBg;
-    if (type == 'Precancerous') return const Color(0xFFFFF3E0);
-    return AppColors.benignBg;
-  }
-
-  List<Map<String, dynamic>> get _filtered {
-    if (_filter == 'All') return _lesions;
-    if (_filter == 'Malignant') return _lesions.where((l) => l['type'] == 'Malignant' || l['type'] == 'Precancerous').toList();
-    return _lesions.where((l) => l['type'] == 'Benign').toList();
+  Future<void> _openSource(BuildContext context, Uri uri) async {
+    try {
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
+          context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open this source.')),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open this source.')),
+        );
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+
+    // Strictly 8 classes, indices 0-7. isMalignant = index <= 3.
+    final filtered = lesionClasses.asMap().entries.where((e) {
+      final mal = e.key <= 3;
+      if (_filter == _LesionFilter.malignant) return mal;
+      if (_filter == _LesionFilter.benign) return !mal;
+      return true;
+    }).toList();
+
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () => Navigator.maybePop(context),
+        ),
+        title: Row(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Lesion Guide',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 26, fontWeight: FontWeight.w800, color: AppColors.walnut)),
-                  const SizedBox(height: 2),
-                  Text('Know what to look for.',
-                      style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(color: AppColors.onSurfaceVariant)),
-                  const SizedBox(height: 14),
-                  // Filter pills
-                  Row(
-                    children: ['All', 'Malignant', 'Benign'].map((f) {
-                      final sel = _filter == f;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: GestureDetector(
-                          onTap: () => setState(() => _filter = f),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: sel ? AppColors.walnut : AppColors.surfaceContainerHigh,
-                              borderRadius: BorderRadius.circular(50),
-                            ),
-                            child: Text(f,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 12, fontWeight: FontWeight.w700,
-                                  color: sel ? Colors.white : AppColors.onSurface)),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ],
+            ClipRRect(
+              borderRadius: BorderRadius.circular(7),
+              child: Image.asset(
+                'assets/AI Dermatology Leaf Lens.png',
+                width: 26,
+                height: 26,
+                fit: BoxFit.cover,
               ),
             ),
-            const SizedBox(height: 16),
-            Expanded(
-              child: GridView.builder(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3, crossAxisSpacing: 10, mainAxisSpacing: 10,
-                  childAspectRatio: 0.85,
+            const SizedBox(width: 8),
+            const Text('DermaLens'),
+          ],
+        ),
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding:
+                const EdgeInsets.fromLTRB(20, 14, 20, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Lesion Guide', style: text.headlineMedium),
+                const SizedBox(height: 4),
+                Text(
+                  'Know what to look for. Early detection and understanding your skin is the first step toward lasting health.',
+                  style: text.bodySmall
+                      ?.copyWith(color: AppColors.onSurfaceVariant),
                 ),
-                itemCount: _filtered.length,
-                itemBuilder: (context, i) {
-                  final l = _filtered[i];
-                  return GestureDetector(
-                    onTap: () => setState(() => _selected = l),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: AppColors.outlineVariant.withValues(alpha: 0.5)),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Placeholder Image Area
-                          Expanded(
-                            child: Container(
-                              color: AppColors.surfaceContainerHighest,
-                              child: const Icon(
-                                Icons.image_outlined,
-                                color: AppColors.outline,
-                                size: 28,
-                              ),
-                            ),
-                          ),
-                          // Text content
-                          Padding(
-                            padding: const EdgeInsets.all(8.0),
-                            child: Column(
-                              children: [
-                                Text(l['name'] as String,
-                                    textAlign: TextAlign.center,
-                                    maxLines: 2, overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.onSurface)),
-                                const SizedBox(height: 4),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: _badgeBg(l['type'] as String),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(l['type'] as String,
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 8, fontWeight: FontWeight.w800,
-                                        color: _badgeColor(l['type'] as String))),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                const SizedBox(height: 14),
+                // ── Filter chips ───────────────────────────────────────
+                Row(
+                  children: [
+                    _FilterPill(
+                        label: 'All',
+                        selected: _filter == _LesionFilter.all,
+                        onTap: () =>
+                            setState(() => _filter = _LesionFilter.all)),
+                    const SizedBox(width: 8),
+                    _FilterPill(
+                        label: 'Malignant',
+                        selected: _filter == _LesionFilter.malignant,
+                        onTap: () => setState(
+                            () => _filter = _LesionFilter.malignant)),
+                    const SizedBox(width: 8),
+                    _FilterPill(
+                        label: 'Benign',
+                        selected: _filter == _LesionFilter.benign,
+                        onTap: () => setState(
+                            () => _filter = _LesionFilter.benign)),
+                  ],
+                ),
+                const SizedBox(height: 14),
+              ],
+            ),
+          ),
+
+          // ── 2-column grid ──────────────────────────────────────────
+          Expanded(
+            child: GridView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                childAspectRatio: 0.82,
+              ),
+              itemCount: filtered.length + 1, // +1 for ABCDE card at end
+              itemBuilder: (context, i) {
+                if (i < filtered.length) {
+                  final entry = filtered[i];
+                  return _LesionGridCard(
+                    index: entry.key,
+                    info: entry.value,
+                    onTap: () => _showDetail(context, entry.key, entry.value),
                   );
-                },
-              ),
+                }
+                // Self-examination advice footer card spanning conceptually
+                return _SelfExamCard(
+                  onAad: () => _openSource(context, _aadAbcde),
+                  onNhs: () => _openSource(context, _nhsMelanoma),
+                );
+              },
             ),
-            // ── DETAIL BOTTOM SHEET ───────────────────────────────
-            if (_selected != null)
-              GestureDetector(
-                onTap: () => setState(() => _selected = null),
-                child: Container(
-                  color: Colors.black.withValues(alpha: 0.4),
-                  child: DraggableScrollableSheet(
-                    initialChildSize: 0.5, minChildSize: 0.3, maxChildSize: 0.85,
-                    builder: (_, controller) => Container(
-                      padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
-                      decoration: const BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-                      ),
-                      child: ListView(
-                        controller: controller,
-                        children: [
-                          Center(
-                            child: Container(
-                              width: 40, height: 4,
-                              decoration: BoxDecoration(
-                                color: AppColors.outlineVariant,
-                                borderRadius: BorderRadius.circular(2)),
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color: _badgeBg(_selected!['type'] as String),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(_selected!['code'] as String,
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 12, fontWeight: FontWeight.w900,
-                                      color: _badgeColor(_selected!['type'] as String))),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(_selected!['name'] as String,
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.walnut)),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          _DetailRow(label: 'Description', body: _selected!['desc'] as String),
-                          const SizedBox(height: 10),
-                          _DetailRow(label: 'Warning Signs', body: _selected!['warning'] as String),
-                          const SizedBox(height: 10),
-                          _DetailRow(label: 'Urgency', body: _selected!['urgency'] as String, highlight: true),
-                          const SizedBox(height: 20),
-                          GestureDetector(
-                            onTap: () => ref.read(navigationProvider.notifier).state = AppScreen.dermatologist,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                              decoration: BoxDecoration(
-                                color: AppColors.sage,
-                                borderRadius: BorderRadius.circular(50),
-                              ),
-                              child: Text('Find a Dermatologist',
-                                  textAlign: TextAlign.center,
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 14, fontWeight: FontWeight.w800,
-                                    color: AppColors.onPrimaryContainer)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showDetail(BuildContext context, int index, LesionClassInfo info) {
+    final isMalignant = index <= 3;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (context) => DraggableScrollableSheet(
+        initialChildSize: 0.6,
+        maxChildSize: 0.9,
+        expand: false,
+        builder: (context, scroll) => ListView(
+          controller: scroll,
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.outlineVariant,
+                  borderRadius: BorderRadius.circular(99),
                 ),
               ),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                _LesionIconTile(index: index, size: 56),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(info.code,
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelMedium
+                              ?.copyWith(
+                                color: isMalignant
+                                    ? AppColors.malignant
+                                    : AppColors.benign,
+                                letterSpacing: 1.2,
+                              )),
+                      Text(info.title,
+                          style:
+                              Theme.of(context).textTheme.headlineSmall),
+                      _BadgePill(isMalignant: isMalignant),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Text(info.description,
+                style: Theme.of(context)
+                    .textTheme
+                    .bodyMedium
+                    ?.copyWith(height: 1.55)),
+            const SizedBox(height: 18),
+            OutlinedButton.icon(
+              onPressed: () => launchUrl(
+                Uri.parse(info.sourceUrl),
+                mode: LaunchMode.externalApplication,
+              ),
+              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              label: Text(info.sourceName),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Educational reference only — not a substitute for professional assessment.',
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: AppColors.onSurfaceVariant),
+            ),
           ],
         ),
       ),
@@ -263,33 +236,247 @@ class _LesionGuideScreenState extends ConsumerState<LesionGuideScreen> {
   }
 }
 
-class _DetailRow extends StatelessWidget {
-  final String label;
-  final String body;
-  final bool highlight;
-  const _DetailRow({required this.label, required this.body, this.highlight = false});
+// ─────────────────────────────────────────────────────────────────────────────
+// 2-column lesion card
+// ─────────────────────────────────────────────────────────────────────────────
+class _LesionGridCard extends StatelessWidget {
+  const _LesionGridCard({
+    required this.index,
+    required this.info,
+    required this.onTap,
+  });
+  final int index;
+  final LesionClassInfo info;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final isMalignant = index <= 3;
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.surfaceContainerLowest,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.outlineVariant),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Coloured icon tile (no clinical photos per GEMINI.md)
+            Expanded(
+              child: ClipRRect(
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(14)),
+                child: _LesionIconTile(index: index),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(info.code,
+                          style: text.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          )),
+                      const SizedBox(width: 6),
+                      _BadgePill(isMalignant: isMalignant),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(info.title,
+                      style: text.bodySmall,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Coloured icon tile (replaces clinical photos)
+// ─────────────────────────────────────────────────────────────────────────────
+class _LesionIconTile extends StatelessWidget {
+  const _LesionIconTile({required this.index, this.size});
+  final int index;
+  final double? size;
+
+  static const _palette = [
+    Color(0xFF8B2020), // MEL — dark red
+    Color(0xFFB04040), // BCC — red-brown
+    Color(0xFFB06020), // SCC — amber-brown
+    Color(0xFFD4903A), // AK  — tan-gold
+    Color(0xFF5A6241), // NV  — sage
+    Color(0xFF7A8A5A), // BKL — olive
+    Color(0xFF8A7060), // DF  — dusty taupe
+    Color(0xFF5B3A7A), // VASC— purple
+  ];
+
+  static const _icons = [
+    Icons.warning_amber_rounded,       // MEL
+    Icons.hexagon_outlined,            // BCC
+    Icons.layers_outlined,             // SCC
+    Icons.wb_sunny_outlined,           // AK
+    Icons.circle_outlined,             // NV
+    Icons.texture_rounded,             // BKL
+    Icons.blur_circular_rounded,       // DF
+    Icons.water_drop_outlined,         // VASC
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _palette[index.clamp(0, 7)];
+    final icon = _icons[index.clamp(0, 7)];
+    final s = size;
+    if (s != null) {
+      return Container(
+        width: s,
+        height: s,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Icon(icon, color: color, size: s * 0.52),
+      );
+    }
+    return Container(
+      color: color.withValues(alpha: 0.12),
+      child: Center(child: Icon(icon, color: color, size: 40)),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Risk badge pill
+// ─────────────────────────────────────────────────────────────────────────────
+class _BadgePill extends StatelessWidget {
+  const _BadgePill({required this.isMalignant});
+  final bool isMalignant;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = isMalignant ? 'HIGH RISK' : 'BENIGN';
+    final bg = isMalignant ? AppColors.malignantBg : AppColors.benignBg;
+    final fg = isMalignant ? AppColors.malignant : AppColors.benign;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(label,
+          style: TextStyle(
+              fontSize: 9,
+              fontWeight: FontWeight.w800,
+              color: fg,
+              letterSpacing: 0.5)),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Self-exam card (shown as last item)
+// ─────────────────────────────────────────────────────────────────────────────
+class _SelfExamCard extends StatelessWidget {
+  const _SelfExamCard({required this.onAad, required this.onNhs});
+  final VoidCallback onAad;
+  final VoidCallback onNhs;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: highlight
-            ? AppColors.primaryFixed.withValues(alpha: 0.4)
-            : AppColors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
+        color: const Color(0xFFEAE6DC),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label.toUpperCase(),
-              style: Theme.of(context).textTheme.labelMedium
-                  ?.copyWith(color: highlight ? AppColors.primary : AppColors.onSurfaceVariant)),
+          Row(
+            children: [
+              const Icon(Icons.info_outline,
+                  size: 16, color: AppColors.primary),
+              const SizedBox(width: 6),
+              Text('Self-Examination Advice',
+                  style: text.labelMedium
+                      ?.copyWith(color: AppColors.primary)),
+            ],
+          ),
           const SizedBox(height: 6),
-          Text(body,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(height: 1.5)),
+          Text(
+            'While this guide provides general information, it is not a substitute for professional diagnosis.',
+            style: text.bodySmall?.copyWith(height: 1.4),
+          ),
+          const SizedBox(height: 8),
+          GestureDetector(
+            onTap: onAad,
+            child: Text('AAD — ABCDEs',
+                style: text.labelSmall?.copyWith(
+                  color: AppColors.primary,
+                  decoration: TextDecoration.underline,
+                )),
+          ),
+          const SizedBox(height: 2),
+          GestureDetector(
+            onTap: onNhs,
+            child: Text('NHS — Melanoma symptoms',
+                style: text.labelSmall?.copyWith(
+                  color: AppColors.primary,
+                  decoration: TextDecoration.underline,
+                )),
+          ),
         ],
       ),
     );
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Filter pill
+// ─────────────────────────────────────────────────────────────────────────────
+class _FilterPill extends StatelessWidget {
+  const _FilterPill(
+      {required this.label,
+      required this.selected,
+      required this.onTap});
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding:
+              const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected
+                ? AppColors.primaryContainer
+                : AppColors.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(99),
+          ),
+          child: Text(label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight:
+                    selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected
+                    ? AppColors.onPrimaryContainer
+                    : AppColors.onSurfaceVariant,
+              )),
+        ),
+      );
 }

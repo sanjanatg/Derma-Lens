@@ -1,293 +1,96 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
-import '../providers/navigation_provider.dart';
-import '../theme/app_theme.dart';
 
-class AboutScreen extends ConsumerWidget {
+import 'package:dermalens_app/theme/app_theme.dart';
+
+class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
     return Scaffold(
-      backgroundColor: AppColors.surface,
-      body: SafeArea(
-        child: Column(
-          children: [
-            // ── CUSTOM APP BAR ─────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 24, 0),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                        size: 20, color: AppColors.onSurface),
-                    onPressed: () => ref
-                        .read(navigationProvider.notifier)
-                        .state = AppScreen.onboarding,
-                  ),
-                  Text(
-                    'About DermaLens',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                ],
+      appBar: AppBar(title: const Text('About DermaLens')),
+      body: ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          // ── Hero section ───────────────────────────────────────────
+          Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF3B3028), Color(0xFF251D19)],
               ),
+              borderRadius: BorderRadius.circular(24),
             ),
-
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // ── WHAT IS CARD ─────────────────────────────────
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(28),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            Color(0xFF3B4325),
-                            Color(0xFF5A6241),
-                          ],
-                        ),
-                        borderRadius: BorderRadius.circular(28),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: AppColors.primaryContainer.withValues(alpha: 0.3),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              'CORE PURPOSE',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.primaryFixedDim,
-                                letterSpacing: 1.4,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Text(
-                            'What is\nDermaLens?',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 26,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                              height: 1.15,
-                              letterSpacing: -0.5,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Text(
-                            'An AI-powered skin lesion classifier built for fairness and explainability across all skin tones.',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 15,
-                              color: Colors.white.withValues(alpha: 0.82),
-                              height: 1.6,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // ── FEATURE GRID ─────────────────────────────────
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _FeatureTile(
-                            icon: Icons.balance_rounded,
-                            label: 'Fairness\nAudit',
-                            color: AppColors.tertiary,
-                            bg: AppColors.tertiaryContainer.withValues(alpha: 0.35),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _FeatureTile(
-                            icon: Icons.auto_awesome_rounded,
-                            label: 'AI\nPowered',
-                            color: AppColors.primary,
-                            bg: AppColors.primaryFixed.withValues(alpha: 0.45),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: _FeatureTile(
-                            icon: Icons.visibility_rounded,
-                            label: 'Explain-\nable',
-                            color: AppColors.secondary,
-                            bg: AppColors.secondaryContainer,
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // ── HOW IT WORKS ─────────────────────────────────
-                    Container(
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceContainer,
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'HOW IT WORKS',
-                            style:
-                                Theme.of(context).textTheme.labelMedium,
-                          ),
-                          const SizedBox(height: 18),
-                          const _Step(
-                              num: '01',
-                              title: 'Capture',
-                              body:
-                                  'Frame the skin lesion clearly in the scanning ring.'),
-                          const SizedBox(height: 16),
-                          const _Step(
-                              num: '02',
-                              title: 'Analyse',
-                              body:
-                                  'Our model classifies across 9 dermoscopic categories.'),
-                          const SizedBox(height: 16),
-                          const _Step(
-                              num: '03',
-                              title: 'Review',
-                              body:
-                                  'Results include an AI fairness audit and Fitzpatrick tone correction.'),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // ── DISCLAIMER ───────────────────────────────────
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(20),
-                        border: const Border(
-                          left: BorderSide(
-                              color: AppColors.primaryContainer, width: 4),
-                        ),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Icon(Icons.info_outline_rounded,
-                              color: AppColors.primary, size: 20),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'MEDICAL DISCLAIMER',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .labelMedium
-                                      ?.copyWith(
-                                          color: AppColors.primary,
-                                          letterSpacing: 1.2),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  'DermaLens is a screening tool only. Results are not a substitute for professional medical diagnosis.',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodyMedium
-                                      ?.copyWith(
-                                          color: AppColors.onSurfaceVariant,
-                                          fontStyle: FontStyle.italic,
-                                          height: 1.5),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 32),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.science_outlined,
+                    size: 36, color: AppColors.primaryFixed),
+                const SizedBox(height: 14),
+                Text('DermaLens',
+                    style:
+                        text.headlineMedium?.copyWith(color: Colors.white)),
+                const SizedBox(height: 6),
+                Text('Academic research prototype',
+                    style:
+                        text.bodyMedium?.copyWith(color: Colors.white70)),
+                const SizedBox(height: 20),
+                // ── Stat badge pills (8-class taxonomy — CORRECT per GEMINI.md) ──
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: const [
+                    _HeroBadge(
+                        icon: Icons.layers_outlined,
+                        label: '8 Lesion Classes'),
+                    _HeroBadge(
+                        icon: Icons.phone_android_outlined,
+                        label: 'On-Device'),
+                    _HeroBadge(
+                        icon: Icons.science_outlined,
+                        label: 'Research Only'),
                   ],
                 ),
-              ),
+              ],
             ),
-
-            // ── STICKY CTA ────────────────────────────────────────────
-            Container(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.surfaceDim.withValues(alpha: 0.8),
-                    blurRadius: 20,
-                    offset: const Offset(0, -8),
-                  ),
-                ],
-              ),
-              child: ElevatedButton(
-                onPressed: () =>
-                    ref.read(navigationProvider.notifier).state = AppScreen.scan,
-                child: const Text('CONTINUE TO SCAN'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _FeatureTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-  final Color bg;
-
-  const _FeatureTile({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.bg,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: color, size: 24),
-          const SizedBox(height: 10),
+          ),
+          const SizedBox(height: 20),
           Text(
-            label,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: AppColors.onSurface,
-              height: 1.3,
-            ),
+            'DermaLens explores an 8-class skin-lesion image model. It is not a medical device, diagnostic service, or substitute for professional care. No clinical or ethics approval is asserted by this app.',
+            style: text.bodyMedium?.copyWith(height: 1.5),
+          ),
+          const SizedBox(height: 22),
+          const _InfoCard(
+            title: 'Important model limitations',
+            body:
+                'In the project\u2019s held-out DDI evaluation, the FST V\u2013VI subset had a malignancy-ranking AUC of 0.484 (95\u00a0CI 0.382\u20130.585; n=207). Image-capture modality also influenced model outputs. The app displays only experimental relative model scores; they are not calibrated probabilities, diagnoses, or risk levels.',
+          ),
+          const SizedBox(height: 12),
+          const _InfoCard(
+            title: 'How images are handled',
+            body:
+                'The camera first writes a temporary capture in app-managed temporary storage. Retaking or discarding a capture removes that temporary file. It is copied to this app\u2019s private saved_scans folder only when you choose Save, and remains there until you delete it, use Delete all, or clear app data. Scan images are excluded from Android backup and iOS backup. The scan workflow does not upload images; clinician map searches open an external map service only when you request them.',
+          ),
+          const SizedBox(height: 12),
+          const _InfoCard(
+            title: 'Input limits',
+            body:
+                'The app cannot reliably detect every unsupported or out-of-distribution image, and it has no validated abstention threshold. The camera workflow accepts ordinary camera photos only; dermoscopic images and other image types are unsupported. Even an image that passes technical checks may be unsuitable. The manual focus frame is not automatic lesion detection.',
+          ),
+          const SizedBox(height: 12),
+          const _InfoCard(
+            title: 'Ethics and language status',
+            body:
+                'This prototype does not assert ethics approval or a public study consent protocol. Hindi and Kannada translations are partial and have not been reviewed by fluent clinical speakers; English is the complete interface language.',
+          ),
+          const SizedBox(height: 12),
+          const _InfoCard(
+            title: 'No unsupported promises',
+            body:
+                'DermaLens does not claim HIPAA compliance, encryption of saved images, fairness correction at inference, or Grad-CAM explanations. The optional occlusion sensitivity overlay is not a Grad-CAM map, lesion segmentation, or clinical evidence. Basic photo checks only flag unreadable, low-resolution, poorly lit, or likely out-of-focus captures.',
           ),
         ],
       ),
@@ -295,63 +98,56 @@ class _FeatureTile extends StatelessWidget {
   }
 }
 
-class _Step extends StatelessWidget {
-  final String num;
+class _HeroBadge extends StatelessWidget {
+  const _HeroBadge({required this.icon, required this.label});
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: AppColors.primaryFixed),
+            const SizedBox(width: 6),
+            Text(label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                )),
+          ],
+        ),
+      );
+}
+
+class _InfoCard extends StatelessWidget {
+  const _InfoCard({required this.title, required this.body});
   final String title;
   final String body;
 
-  const _Step(
-      {required this.num, required this.title, required this.body});
-
   @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 32,
-          height: 32,
-          decoration: const BoxDecoration(
-            color: AppColors.primaryContainer,
-            shape: BoxShape.circle,
-          ),
-          child: Center(
-            child: Text(
-              num,
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                color: AppColors.onPrimaryContainer,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
+  Widget build(BuildContext context) => Card(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                title,
-                style: GoogleFonts.plusJakartaSans(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 15,
-                  color: AppColors.onSurface,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                body,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13,
-                  color: AppColors.onSurfaceVariant,
-                  height: 1.5,
-                ),
-              ),
+              Text(title,
+                  style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              Text(body,
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(height: 1.5)),
             ],
           ),
         ),
-      ],
-    );
-  }
+      );
 }

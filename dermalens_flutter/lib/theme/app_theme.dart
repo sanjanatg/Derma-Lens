@@ -13,10 +13,10 @@ class AppColors {
   static const Color primaryFixedDim = Color(0xFFC2CBA3);
 
   // ── Design spec named colours ────────────────────────────────────
-  static const Color walnut = Color(0xFF2F1F18);       // darkest cards / text
-  static const Color chestnut = Color(0xFF5B3A2A);     // secondary cards
-  static const Color earthyTan = Color(0xFF8D6B4A);    // accent / borders
-  static const Color sage = Color(0xFFA7B08A);         // CTA buttons
+  static const Color walnut = Color(0xFF2F1F18); // darkest cards / text
+  static const Color chestnut = Color(0xFF5B3A2A); // secondary cards
+  static const Color earthyTan = Color(0xFF8D6B4A); // accent / borders
+  static const Color sage = Color(0xFFA7B08A); // CTA buttons
 
   // ── Secondary palette ────────────────────────────────────────────
   static const Color secondary = Color(0xFF6F5A51);
@@ -94,46 +94,70 @@ class AppTheme {
 
     final textTheme = GoogleFonts.plusJakartaSansTextTheme().copyWith(
       displayLarge: GoogleFonts.plusJakartaSans(
-        fontSize: 52, fontWeight: FontWeight.w800,
-        color: AppColors.onSurface, letterSpacing: -1.5, height: 1.1,
+        fontSize: 52,
+        fontWeight: FontWeight.w800,
+        color: AppColors.onSurface,
+        letterSpacing: -1.5,
+        height: 1.1,
       ),
       displayMedium: GoogleFonts.plusJakartaSans(
-        fontSize: 40, fontWeight: FontWeight.w700,
-        color: AppColors.onSurface, letterSpacing: -1.0, height: 1.15,
+        fontSize: 40,
+        fontWeight: FontWeight.w700,
+        color: AppColors.onSurface,
+        letterSpacing: -1.0,
+        height: 1.15,
       ),
       headlineLarge: GoogleFonts.plusJakartaSans(
-        fontSize: 30, fontWeight: FontWeight.w700,
-        color: AppColors.onSurface, letterSpacing: -0.5,
+        fontSize: 30,
+        fontWeight: FontWeight.w700,
+        color: AppColors.onSurface,
+        letterSpacing: -0.5,
       ),
       headlineMedium: GoogleFonts.plusJakartaSans(
-        fontSize: 24, fontWeight: FontWeight.w700,
-        color: AppColors.onSurface, letterSpacing: -0.3,
+        fontSize: 24,
+        fontWeight: FontWeight.w700,
+        color: AppColors.onSurface,
+        letterSpacing: -0.3,
       ),
       titleLarge: GoogleFonts.plusJakartaSans(
-        fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.onSurface,
+        fontSize: 18,
+        fontWeight: FontWeight.w600,
+        color: AppColors.onSurface,
       ),
       titleMedium: GoogleFonts.plusJakartaSans(
-        fontSize: 15, fontWeight: FontWeight.w600,
-        color: AppColors.onSurface, letterSpacing: 0.15,
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        color: AppColors.onSurface,
+        letterSpacing: 0.15,
       ),
       bodyLarge: GoogleFonts.plusJakartaSans(
-        fontSize: 16, height: 1.6,
-        color: AppColors.onSurface, fontWeight: FontWeight.w400,
+        fontSize: 16,
+        height: 1.6,
+        color: AppColors.onSurface,
+        fontWeight: FontWeight.w400,
       ),
       bodyMedium: GoogleFonts.plusJakartaSans(
-        fontSize: 14, height: 1.5, color: AppColors.onSurface,
+        fontSize: 14,
+        height: 1.5,
+        color: AppColors.onSurface,
       ),
       labelLarge: GoogleFonts.plusJakartaSans(
-        fontSize: 13, fontWeight: FontWeight.w700,
-        letterSpacing: 1.4, color: AppColors.onSurface,
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.4,
+        color: AppColors.onSurface,
       ),
       labelMedium: GoogleFonts.plusJakartaSans(
-        fontSize: 11, fontWeight: FontWeight.w700,
-        letterSpacing: 1.2, color: AppColors.onSurfaceVariant,
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.2,
+        color: AppColors.onSurfaceVariant,
       ),
       labelSmall: GoogleFonts.plusJakartaSans(
-        fontSize: 10, fontWeight: FontWeight.w500,
-        letterSpacing: 1.0, color: AppColors.onSurfaceVariant,
+        fontSize: 10,
+        fontWeight: FontWeight.w500,
+        letterSpacing: 1.0,
+        color: AppColors.onSurfaceVariant,
       ),
     );
 
@@ -148,21 +172,51 @@ class AppTheme {
         scrolledUnderElevation: 0,
         systemOverlayStyle: SystemUiOverlayStyle.dark,
         titleTextStyle: GoogleFonts.plusJakartaSans(
-          fontSize: 17, fontWeight: FontWeight.w700,
-          color: AppColors.onSurface, letterSpacing: -0.2,
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
+          color: AppColors.onSurface,
+          letterSpacing: -0.2,
         ),
         iconTheme: const IconThemeData(color: AppColors.onSurface),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: AppColors.surface,
+        indicatorColor: AppColors.primaryFixed,
+        elevation: 0,
+        height: 72,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        labelTextStyle: WidgetStateProperty.resolveWith(
+            (states) => GoogleFonts.plusJakartaSans(
+                  fontSize: 11,
+                  fontWeight: states.contains(WidgetState.selected)
+                      ? FontWeight.w700
+                      : FontWeight.w500,
+                )),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(double.infinity, 54),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          textStyle: GoogleFonts.plusJakartaSans(
+            fontWeight: FontWeight.w700,
+            fontSize: 14,
+          ),
+        ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primaryContainer,
           foregroundColor: AppColors.onPrimaryContainer,
           minimumSize: const Size(double.infinity, 58),
-          shape: const StadiumBorder(),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           elevation: 0,
           shadowColor: Colors.transparent,
           textStyle: GoogleFonts.plusJakartaSans(
-            fontWeight: FontWeight.w800, fontSize: 15, letterSpacing: 1.4,
+            fontWeight: FontWeight.w800,
+            fontSize: 15,
+            letterSpacing: 1.4,
           ),
         ),
       ),
@@ -170,18 +224,42 @@ class AppTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.onSurface,
           minimumSize: const Size(double.infinity, 58),
-          shape: const StadiumBorder(),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           side: const BorderSide(color: AppColors.outlineVariant),
           textStyle: GoogleFonts.plusJakartaSans(
-            fontWeight: FontWeight.w700, fontSize: 15, letterSpacing: 1.2,
+            fontWeight: FontWeight.w700,
+            fontSize: 15,
+            letterSpacing: 1.2,
           ),
         ),
       ),
       cardTheme: CardThemeData(
-        color: AppColors.surfaceContainer,
+        color: AppColors.surface,
         elevation: 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: const BorderSide(color: AppColors.outlineVariant),
+        ),
         margin: EdgeInsets.zero,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: AppColors.surface,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: AppColors.outlineVariant),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: AppColors.outlineVariant),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+        ),
       ),
     );
   }

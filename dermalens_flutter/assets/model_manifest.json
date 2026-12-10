@@ -1,0 +1,8 @@
+{
+  "model_version": "FairDermNet-8class-v1",
+  "source_commit": "fb1d9f9b1acad4e2d8b98d694b8d9ec4882899c1",
+  "sha256": "9b12dda46370f4451c5e26ff85e3172e1f5db2f90f65f4a1b357cf19682f72ba",
+  "input_shape": [1, 3, 224, 224],
+  "output_shape": [1, 8],
+  "output_policy": "experimental relative class scores may be displayed; not calibrated probabilities, diagnosis, or clinical risk; malignancy grouping is not shown"
+}

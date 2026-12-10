@@ -1,246 +1,267 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
-import '../providers/navigation_provider.dart';
-import '../theme/app_theme.dart';
+import 'package:go_router/go_router.dart';
 
-class ProfileScreen extends ConsumerStatefulWidget {
+import 'package:dermalens_app/app_router.dart';
+import 'package:dermalens_app/providers/history_provider.dart';
+import 'package:dermalens_app/theme/app_theme.dart';
+
+class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
-  @override
-  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
-}
-
-class _ProfileScreenState extends ConsumerState<ProfileScreen> {
-  bool _darkMode = false;
-  bool _notifications = true;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scans = ref.watch(historyProvider);
+    final text = Theme.of(context).textTheme;
+    final totalScans = scans.length;
+    final malignantCount =
+        scans.where((s) => s.predictedClassIndex >= 0 && s.predictedClassIndex <= 3).length;
+    final benignCount =
+        scans.where((s) => s.predictedClassIndex >= 4 && s.predictedClassIndex <= 7).length;
+
+    // Streak: days in a row up to today with at least one scan
+    final streak = _computeStreak(scans.map((s) => s.date).toList());
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Profile',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 26, fontWeight: FontWeight.w800,
-                    color: AppColors.walnut, letterSpacing: -0.5)),
-              const SizedBox(height: 24),
-
-              // ── AVATAR + NAME ────────────────────────────────────
-              Center(
-                child: Column(
-                  children: [
-                    Container(
-                      width: 88, height: 88,
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryContainer,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.sage, width: 3),
-                      ),
-                      child: const Icon(Icons.person_rounded,
-                          size: 44, color: AppColors.onPrimaryContainer),
-                    ),
-                    const SizedBox(height: 12),
-                    Text('Sanjana',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.onSurface)),
-                    Text('DermaLens User',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13, color: AppColors.onSurfaceVariant)),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 28),
-
-              // ── SETTINGS ROWS ────────────────────────────────────
-              const _SectionLabel('Settings'),
-              const SizedBox(height: 10),
-              Container(
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Column(
-                  children: [
-                    _SettingsRow(icon: Icons.notifications_rounded, label: 'Notifications',
-                        trailing: Switch(
-                          value: _notifications,
-                          activeThumbColor: AppColors.sage,
-                          onChanged: (v) => setState(() => _notifications = v),
-                        )),
-                    _Divider(),
-                    _SettingsRow(
-                        icon: Icons.bar_chart_rounded, 
-                        label: 'Scan History',
-                        trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.outline),
-                        onTap: () => ref.read(navigationProvider.notifier).state = AppScreen.history,
-                    ),
-                    _Divider(),
-                    _SettingsRow(
-                        icon: Icons.near_me_rounded, 
-                        label: 'Find Nearest Dermatologist',
-                        trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.outline),
-                        onTap: () => ref.read(navigationProvider.notifier).state = AppScreen.dermatologist,
-                    ),
-                    _Divider(),
-                    const _SettingsRow(icon: Icons.lock_rounded, label: 'Privacy & Data',
-                        trailing: Icon(Icons.chevron_right_rounded, color: AppColors.outline)),
-                    _Divider(),
-                    const _SettingsRow(icon: Icons.language_rounded, label: 'Language',
-                        trailing: Icon(Icons.chevron_right_rounded, color: AppColors.outline)),
-                    _Divider(),
-                    _SettingsRow(icon: Icons.dark_mode_rounded, label: 'Dark Mode',
-                        trailing: Switch(
-                          value: _darkMode,
-                          activeThumbColor: AppColors.sage,
-                          onChanged: (v) => setState(() => _darkMode = v),
-                        )),
-                    _Divider(),
-                    const _SettingsRow(icon: Icons.help_rounded, label: 'Help & Support',
-                        trailing: Icon(Icons.chevron_right_rounded, color: AppColors.outline)),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              // ── ABOUT SECTION ────────────────────────────────────
-              const _SectionLabel('About DermaLens'),
-              const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(22),
-                decoration: BoxDecoration(
-                  color: AppColors.walnut,
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('What is DermaLens?',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
-                    const SizedBox(height: 8),
-                    Text(
-                      'An AI-powered skin lesion classifier built for fairness and explainability across all skin tones. Not a medical diagnosis tool.',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13, color: Colors.white70, height: 1.5)),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 8, runSpacing: 8,
-                      children: ['9 Lesion Classes', 'Fairness-Aware AI', 'On-Device Processing']
-                          .map((b) => Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: AppColors.sage.withValues(alpha: 0.25),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: AppColors.sage.withValues(alpha: 0.5)),
-                            ),
-                            child: Text(b,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.sage)),
-                          ))
-                          .toList(),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppColors.malignantBg,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.malignant.withValues(alpha: 0.3)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.warning_rounded, color: AppColors.malignant, size: 22),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Medical Disclaimer: DermaLens does not provide a formal medical diagnosis. Always consult a qualified dermatologist.',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12, color: AppColors.malignant, height: 1.5)),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 28),
-
-              // ── LOGOUT ───────────────────────────────────────────
-              GestureDetector(
-                onTap: () => ref.read(navigationProvider.notifier).state = AppScreen.onboarding,
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  decoration: BoxDecoration(
-                    color: AppColors.chestnut,
-                    borderRadius: BorderRadius.circular(50),
-                  ),
-                  child: Text('Log Out',
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: 0.5)),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SectionLabel extends StatelessWidget {
-  final String text;
-  const _SectionLabel(this.text);
-  @override
-  Widget build(BuildContext context) => Text(text.toUpperCase(),
-      style: Theme.of(context).textTheme.labelMedium?.copyWith(color: AppColors.onSurfaceVariant));
-}
-
-class _Divider extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) =>
-      const Divider(height: 1, thickness: 0.5, color: AppColors.outlineVariant, indent: 52);
-}
-
-class _SettingsRow extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Widget trailing;
-  final VoidCallback? onTap;
-  const _SettingsRow({required this.icon, required this.label, required this.trailing, this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 22, 20, 32),
           children: [
+            // ── Header ────────────────────────────────────────────────
+            Text('Your Skin Health', style: text.headlineMedium),
+            const SizedBox(height: 20),
+
+            // ── Streak hero card ──────────────────────────────────────
             Container(
-              width: 36, height: 36,
+              padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color: AppColors.primaryFixed.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(10),
+                color: AppColors.surfaceContainer,
+                borderRadius: BorderRadius.circular(22),
               ),
-              child: Icon(icon, size: 18, color: AppColors.primary),
+              child: Column(
+                children: [
+                  Container(
+                    width: 110,
+                    height: 110,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: AppColors.primaryContainer, width: 5),
+                      color: AppColors.surfaceContainerLowest,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Text('🔥', style: TextStyle(fontSize: 28)),
+                        Text('$streak Day',
+                            style: text.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700)),
+                        Text('Streak',
+                            style: text.labelSmall?.copyWith(
+                              color: AppColors.onSurfaceVariant,
+                              letterSpacing: 1.2,
+                            )),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text('Keep the momentum',
+                      style:
+                          text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Regular monitoring helps you catch changes over time.',
+                    style: text.bodySmall?.copyWith(
+                        color: AppColors.onSurfaceVariant, height: 1.5),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(width: 14),
-            Expanded(child: Text(label, style: Theme.of(context).textTheme.bodyMedium
-                ?.copyWith(fontWeight: FontWeight.w600))),
-            trailing,
+            const SizedBox(height: 20),
+
+            // ── Stats pills ───────────────────────────────────────────
+            Row(
+              children: [
+                _StatPill(
+                    label: 'Total Scans',
+                    value: '$totalScans',
+                    color: AppColors.onSurface),
+                const SizedBox(width: 10),
+                _StatPill(
+                    label: 'Malignant Flags',
+                    value: '$malignantCount',
+                    color: AppColors.malignant),
+                const SizedBox(width: 10),
+                _StatPill(
+                    label: 'Benign Results',
+                    value: '$benignCount',
+                    color: AppColors.primary),
+              ],
+            ),
+            const SizedBox(height: 24),
+
+            // ── Actions ───────────────────────────────────────────────
+            Text('Actions', style: text.titleLarge),
+            const SizedBox(height: 10),
+            _ProfileAction(
+              icon: Icons.history_rounded,
+              title: 'Scan History',
+              subtitle: 'View or remove scans stored on this device',
+              onTap: () => context.push(AppRoutes.history),
+            ),
+            _ProfileAction(
+              icon: Icons.location_on_outlined,
+              title: 'Find a Dermatologist',
+              subtitle: 'Open a map search when you choose',
+              onTap: () => context.push(AppRoutes.clinicians),
+            ),
+            _ProfileAction(
+              icon: Icons.info_outline_rounded,
+              title: 'About & Limitations',
+              subtitle: 'Research status, model limits, and data handling',
+              onTap: () => context.push(AppRoutes.about),
+            ),
+            const SizedBox(height: 24),
+
+            // ── Privacy ───────────────────────────────────────────────
+            Text('Privacy & Data', style: text.titleLarge),
+            const SizedBox(height: 8),
+            Text(
+              'Images are not saved unless you choose Save. Saved images stay in this app\u2019s private storage until you delete them or clear app data. The app does not upload scan images.',
+              style:
+                  text.bodyMedium?.copyWith(color: AppColors.onSurfaceVariant),
+            ),
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: scans.isEmpty
+                  ? null
+                  : () => _confirmDelete(context, ref),
+              icon: const Icon(Icons.delete_outline_rounded),
+              label: const Text('Delete all saved images'),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'No notifications, language, or theme preference is shown until that feature is supported.',
+              style: text.bodySmall
+                  ?.copyWith(color: AppColors.onSurfaceVariant),
+            ),
           ],
         ),
       ),
     );
   }
+
+  int _computeStreak(List<DateTime> dates) {
+    if (dates.isEmpty) return 0;
+    final days = dates
+        .map((d) => DateTime(d.year, d.month, d.day))
+        .toSet()
+        .toList()
+      ..sort((a, b) => b.compareTo(a));
+    int streak = 0;
+    var cursor = DateTime(
+        DateTime.now().year, DateTime.now().month, DateTime.now().day);
+    for (final day in days) {
+      if (day == cursor || day == cursor.subtract(const Duration(days: 1))) {
+        streak++;
+        cursor = day;
+      } else {
+        break;
+      }
+    }
+    return streak;
+  }
+
+  Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete all saved images?'),
+        content: const Text(
+            'This removes saved scan images and records from this device.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Delete all')),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ref.read(historyProvider.notifier).clearHistory();
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Stat pill widget
+// ─────────────────────────────────────────────────────────────────────────────
+class _StatPill extends StatelessWidget {
+  const _StatPill(
+      {required this.label, required this.value, required this.color});
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Expanded(
+      child: Container(
+        padding:
+            const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          children: [
+            Text(value,
+                style: text.headlineSmall?.copyWith(
+                    color: color, fontWeight: FontWeight.w800),
+                textAlign: TextAlign.center),
+            const SizedBox(height: 2),
+            Text(label,
+                style: text.labelSmall
+                    ?.copyWith(color: AppColors.onSurfaceVariant),
+                textAlign: TextAlign.center,
+                maxLines: 2),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Profile action row
+// ─────────────────────────────────────────────────────────────────────────────
+class _ProfileAction extends StatelessWidget {
+  const _ProfileAction({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        child: ListTile(
+          leading: Icon(icon, color: AppColors.primary),
+          title: Text(title),
+          subtitle: Text(subtitle),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: onTap,
+        ),
+      );
 }

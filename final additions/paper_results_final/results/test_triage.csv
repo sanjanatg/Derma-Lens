@@ -1,0 +1,4 @@
+operating_point,threshold,sensitivity,specificity,PPV,NPV,TP,FP,TN,FN
+val_calibrated_96sens,0.26,0.9625,0.7435,0.7423,0.9627,1823,633,1835,71
+default_0.50,0.5,0.8828,0.893,0.8636,0.9085,1672,264,2204,222
+val_95sens_op,0.2983,0.9504,0.7796,0.7679,0.9534,1800,544,1924,94
