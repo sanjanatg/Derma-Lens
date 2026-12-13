@@ -25,15 +25,15 @@ class EarlyStopping:
 def save_checkpoint(model, optimizer, epoch, metric, path):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(
-        {
-            "epoch": epoch,
-            "model_state_dict": model.state_dict(),
-            "optimizer_state_dict": optimizer.state_dict(),
-            "metric": metric,
-        },
-        path,
-    )
+    payload = {
+        "epoch": epoch,
+        "model_state_dict": model.state_dict(),
+        "optimizer_state_dict": optimizer.state_dict() if optimizer is not None else None,
+        "metric": metric,
+    }
+    if hasattr(model, "get_model_config"):
+        payload["model_config"] = model.get_model_config()
+    torch.save(payload, path)
 
 
 class ModelCheckpoint:

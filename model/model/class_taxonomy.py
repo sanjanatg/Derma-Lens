@@ -108,21 +108,34 @@ APPROX_CLASS_COUNTS = {
     # Bowen's Disease excluded — zero samples across all datasets
 }
 
-def compute_class_weights_from_counts(counts_dict=None):
+def compute_class_weights_from_counts(
+    counts_dict=None,
+    power: float = 0.40,
+    max_weight: float = 4.5,
+    normalize_mean: bool = True,
+):
     """
-    Compute inverse-frequency class weights.
-    Returns a tensor of 8 floats, normalised so NV (class 4) = 1.0.
+    Compute damped inverse-frequency class weights for 8-class training.
+
+    Raw inverse frequency assigns ~55× weight to DF/VASC vs 1× for NV, which
+    causes severe false positives into rare classes and hurts overall accuracy.
+    Using a fractional power (0.40) and capping at `max_weight` balances BOTH
+    overall 8-class accuracy AND 8-class balanced accuracy.
 
     Args:
-        counts_dict: {class_idx: count} — uses APPROX_CLASS_COUNTS if None.
-                     Replace with actual counts from your dataset after Cell 4.
+        counts_dict:    {class_idx: count} — uses APPROX_CLASS_COUNTS if None.
+        power:          Damping exponent (1.0 = raw inverse freq, 0.40 = damped).
+        max_weight:     Maximum ratio relative to the majority class (NV=4).
+        normalize_mean: Rescale final weights to mean=1.0 for stable loss scale.
     """
     import torch
     counts = counts_dict or APPROX_CLASS_COUNTS
-    total  = sum(counts.values())
-    # Inverse frequency
-    weights = {k: total / (NUM_CLASSES * v) for k, v in counts.items()}
-    # Normalise to NV (class 4) = 1.0
-    nv_weight = weights[4]
-    weights   = {k: v / nv_weight for k, v in weights.items()}
-    return torch.tensor([weights[i] for i in range(NUM_CLASSES)], dtype=torch.float32)
+    nv_count = float(counts.get(4, max(counts.values())))
+    raw = {
+        i: min((nv_count / max(float(counts.get(i, 1)), 1.0)) ** power, max_weight)
+        for i in range(NUM_CLASSES)
+    }
+    weights = torch.tensor([raw[i] for i in range(NUM_CLASSES)], dtype=torch.float32)
+    if normalize_mean:
+        weights = weights / weights.mean()
+    return weights

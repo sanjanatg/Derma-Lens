@@ -48,18 +48,21 @@ def focal_loss(
     weight: Optional[torch.Tensor] = None,
 ) -> torch.Tensor:
     """
-    Focal loss: FL = -α_t × (1 − p_t)^γ × log(p_t)
-    Reduces loss contribution from easy well-classified examples.
+    True weighted Focal Loss: FL = -α_t × (1 − p_t)^γ × log(p_t).
 
-    Args:
-        logits: [B, C] raw logits (C = 8 for 8-class)
-        labels: [B] long tensor of class indices
-        gamma:  focusing parameter (2.0 recommended)
-        weight: [C] per-class weights (for class imbalance)
+    IMPORTANT: p_t MUST be computed from unweighted cross-entropy. Computing
+    exp(-weighted_ce) corrupts p_t whenever class weights != 1.0 (e.g. a 50×
+    rare-class weight forces p_t -> 0 even at 90% confidence, disabling focal
+    decay and letting minority-class gradients overwhelm training).
     """
-    ce = F.cross_entropy(logits, labels, weight=weight, reduction="none")  # [B]
-    pt = torch.exp(-ce)
-    focal = ((1 - pt) ** gamma) * ce
+    ce_unweighted = F.cross_entropy(logits, labels, reduction="none")  # [B]
+    pt = torch.exp(-ce_unweighted)
+    focal_factor = (1.0 - pt) ** gamma
+    if weight is not None:
+        alpha_t = weight[labels]
+        focal = alpha_t * focal_factor * ce_unweighted
+    else:
+        focal = focal_factor * ce_unweighted
     return focal.mean()
 
 
@@ -73,6 +76,7 @@ def _soft_sensitivity_per_group(
     skin_tones: torch.Tensor,    # [B] 0–5 Fitzpatrick index
     num_tones: int = 6,
     n_malignant: int = N_MALIGNANT,
+    min_group_pos: int = 2,
     eps: float = 1e-6,
 ) -> torch.Tensor:
     """
@@ -80,9 +84,11 @@ def _soft_sensitivity_per_group(
     Sensitivity = P(predicted malignant | truly malignant).
 
     Malignant probability = sum of softmax probs for classes 0–(n_malignant-1).
+    Groups with fewer than `min_group_pos` malignant samples in the batch are
+    skipped (-1.0) to prevent single-sample gradient spikes.
 
     Returns:
-        sens: [num_tones] tensor; groups absent from batch get value -1.
+        sens: [num_tones] tensor; groups absent/undersampled get value -1.
     """
     malignant_prob = risk_probs[:, :n_malignant].sum(dim=1)  # [B]
     pos_mask = (class_labels < n_malignant).float()          # 1 if truly malignant
@@ -92,7 +98,7 @@ def _soft_sensitivity_per_group(
         group_mask = (skin_tones == t).float()               # [B]
         soft_tp = (malignant_prob * pos_mask * group_mask).sum()
         n_pos   = (pos_mask * group_mask).sum()
-        if n_pos < eps:
+        if n_pos < min_group_pos:
             sensitivities.append(torch.tensor(-1.0, device=risk_probs.device))
         else:
             sensitivities.append(soft_tp / (n_pos + eps))
@@ -142,13 +148,14 @@ class FairnessAwareLoss(nn.Module):
     def __init__(
         self,
         alpha: float = 1.0,
-        beta: float = 0.15,
-        gamma: float = 0.25,
-        focal_gamma: float = 2.0,
+        beta: float = 0.10,
+        gamma: float = 0.15,
+        focal_gamma: float = 1.5,
         class_weights: Optional[torch.Tensor] = None,
-        label_smoothing: float = 0.1,
+        label_smoothing: float = 0.05,
         num_classes: int = 8,
         num_tones: int = 6,
+        min_group_pos: int = 2,
     ):
         super().__init__()
         self.alpha = alpha
@@ -159,6 +166,7 @@ class FairnessAwareLoss(nn.Module):
         self.num_classes = num_classes
         self.num_tones = num_tones
         self.n_malignant = N_MALIGNANT
+        self.min_group_pos = min_group_pos
 
         if class_weights is not None:
             self.register_buffer("class_weights", class_weights)
@@ -206,8 +214,8 @@ class FairnessAwareLoss(nn.Module):
     # -----------------------------------------------------------------------
     def compute_fairness_loss(
         self,
-        risk_logits: torch.Tensor,   # [B, 9]
-        class_labels: torch.Tensor,  # [B] class index 0–8
+        risk_logits: torch.Tensor,   # [B, 8]
+        class_labels: torch.Tensor,  # [B] class index 0–7
         skin_tones: torch.Tensor,    # [B]
     ) -> torch.Tensor:
         """Equalized-odds gap across Fitzpatrick groups (soft/differentiable)."""
@@ -215,6 +223,7 @@ class FairnessAwareLoss(nn.Module):
         sensitivities = _soft_sensitivity_per_group(
             risk_probs, class_labels, skin_tones,
             self.num_tones, n_malignant=self.n_malignant,
+            min_group_pos=self.min_group_pos,
         )
         return _equalized_odds_gap(sensitivities)
 
@@ -225,23 +234,43 @@ class FairnessAwareLoss(nn.Module):
         fitz_logits: torch.Tensor,       # [B, 6]
         class_labels: torch.Tensor,      # [B] — class index 0–7
         skin_tone_labels: torch.Tensor,  # [B] — 0–5 Fitzpatrick index
+        gamma_override: Optional[float] = None,
+        mixup_targets: Optional[tuple[torch.Tensor, float]] = None,
     ) -> tuple[torch.Tensor, Dict[str, float]]:
         """
+        Args:
+            gamma_override: Optional runtime override for fairness weight γ
+                            (useful to warm up γ=0 in early epochs).
+            mixup_targets:  Optional (labels_b, lam) tuple for Mixup batches.
+
         Returns:
             total_loss: scalar (backpropagatable)
             breakdown:  dict with individual loss values for logging
         """
-        l_risk = self.compute_risk_loss(risk_logits, class_labels)
-        l_fitz = self.compute_fitzpatrick_loss(fitz_logits, skin_tone_labels)
-        l_fair = self.compute_fairness_loss(risk_logits, class_labels, skin_tone_labels)
+        if mixup_targets is not None:
+            labels_b, lam = mixup_targets
+            l_risk = (
+                lam * self.compute_risk_loss(risk_logits, class_labels)
+                + (1.0 - lam) * self.compute_risk_loss(risk_logits, labels_b)
+            )
+        else:
+            l_risk = self.compute_risk_loss(risk_logits, class_labels)
 
-        total = self.alpha * l_risk + self.beta * l_fitz + self.gamma * l_fair
+        l_fitz = self.compute_fitzpatrick_loss(fitz_logits, skin_tone_labels)
+
+        eff_gamma = self.gamma if gamma_override is None else float(gamma_override)
+        if eff_gamma > 0.0 and mixup_targets is None:
+            l_fair = self.compute_fairness_loss(risk_logits, class_labels, skin_tone_labels)
+        else:
+            l_fair = torch.tensor(0.0, device=risk_logits.device)
+
+        total = self.alpha * l_risk + self.beta * l_fitz + eff_gamma * l_fair
 
         breakdown = {
-            "loss_total":      total.item(),
-            "loss_risk":       l_risk.item(),
+            "loss_total":       total.item(),
+            "loss_risk":        l_risk.item(),
             "loss_fitzpatrick": l_fitz.item(),
-            "loss_fairness":   l_fair.item(),
+            "loss_fairness":    l_fair.item(),
         }
         return total, breakdown
 

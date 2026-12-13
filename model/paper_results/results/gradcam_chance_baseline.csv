@@ -1,0 +1,2 @@
+n_images,chance_mask_area_mean,chance_mask_area_std,observed_cam_overlap_mean,observed_cam_overlap_std,enrichment_obs_over_chance
+200,0.2932,0.1829,0.336,0.1844,1.146

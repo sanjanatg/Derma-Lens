@@ -1,0 +1,4 @@
+comparison,n_query,min_hamming,matches_le_0,matches_le_4,matches_le_6,matches_le_8,matches_le_10
+DDI vs Train+Val,656,5,0,0,1,4,14
+Fitz17k Test vs Fitz17k Train,294,4,0,1,3,3,12
+Fitz17k Test vs All Train,294,4,0,1,3,8,25

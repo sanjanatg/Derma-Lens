@@ -87,30 +87,26 @@ LABEL_MAPPING = {
     'halo nevus': 4,
     'spitz nevus': 4,
     
-    # ── Benign Keratosis ──
+    # ── Benign Keratosis (clean keratinocytic benign lesions only) ──
+    # Removed unrelated cysts/adnexal lesions (epidermoid cyst, pilar cyst,
+    # milia, syringoma, sebaceous hyperplasia, epidermal nevus) to reduce noise.
     'seborrheic keratosis': 5,
     'seborrhoeic keratosis': 5,
     'lentigo': 5,
     'solar lentigo': 5,
     'lichenoid keratosis': 5,
-    'sebaceous hyperplasia': 5,
-    'epidermoid cyst': 5,
-    'pilar cyst': 5,
-    'milia': 5,
-    'syringoma': 5,
-    'epidermal nevus': 5,
     
     # ── Dermatofibroma ──
     'dermatofibroma': 6,
     
-    # ── Vascular Lesions ──
+    # ── Benign Vascular Lesions ──
+    # Removed malignant vascular tumors (kaposi sarcoma, angiosarcoma) which
+    # previously corrupted the benign VASC bucket with malignant lesions.
     'hemangioma': 7,
     'angioma': 7,
     'cherry angioma': 7,
     'angiokeratoma': 7,
     'pyogenic granuloma': 7,
-    'kaposi sarcoma': 7,  # vascular malignancy
-    'angiosarcoma': 7,
     'venous lake': 7,
     'telangiectasia': 7,
     
@@ -181,32 +177,31 @@ if not FITZ17K_DIR.exists():
     exit(1)
 
 # Build a lookup dictionary: md5hash -> full image path
-# Images are in nested subfolders with filenames like: me_f0_103_e276cd90.jpg
-# where the last part after the final underscore is a truncated md5 hash
+# Supports BOTH:
+#   1. Flat layout: finalfitz17k/<full_md5hash>.jpg
+#   2. Categorized layout: Categorized_AbbrvName/**/<abbr>_f<n>_<id>_<short8>.jpg
 print(f"   Scanning directory structure...")
 md5_to_path = {}
 short_hash_to_path = {}
-categorized_dir = FITZ17K_DIR / "Categorized_AbbrvName"
 
-if categorized_dir.exists():
-    # Recursively find all .jpg files
-    for img_file in categorized_dir.rglob("*.jpg"):
-        # Extract the hash part from filename
-        # Format: classabbrev_f<fitz>_<number>_<shortened_hash>.jpg
-        # Example: me_f0_103_e276cd90.jpg
-        filename_parts = img_file.stem.split('_')
-        if len(filename_parts) >= 4:
-            short_hash = filename_parts[-1]  # Last part after last underscore
-            short_hash_to_path[short_hash] = str(img_file)
-        
-        # Also try full filename as hash (in case some are stored differently)
-        full_stem = img_file.stem
-        md5_to_path[full_stem] = str(img_file)
-    
-    print(f"   ✅ Found {len(short_hash_to_path):,} images in nested subfolders")
-    print(f"      (Using shortened hash matching from filenames)")
+search_roots = [
+    FITZ17K_DIR / "Categorized_AbbrvName",
+    FITZ17K_DIR,
+    DATASETS_DIR / "finalfitz17k",
+]
+active_root = next((r for r in search_roots if r.exists()), None)
+
+if active_root is not None:
+    for ext in ("*.jpg", "*.JPG", "*.jpeg", "*.png"):
+        for img_file in active_root.rglob(ext):
+            full_stem = img_file.stem.lower()
+            md5_to_path[full_stem] = str(img_file)
+            filename_parts = full_stem.split('_')
+            if len(filename_parts) >= 4:
+                short_hash_to_path[filename_parts[-1]] = str(img_file)
+    print(f"   ✅ Found {len(md5_to_path):,} images under {active_root}")
 else:
-    print(f"   ⚠️  'Categorized_AbbrvName' subfolder not found.")
+    print(f"   ❌ No Fitzpatrick17k image directory found under {DATASETS_DIR}.")
     exit(1)
 
 print()
@@ -219,16 +214,15 @@ df_fitz_mapped['image_path'] = None
 
 matched = 0
 for idx, row in tqdm(df_fitz_mapped.iterrows(), total=len(df_fitz_mapped), desc="   Matching"):
-    md5hash = row['md5hash']
+    md5hash = str(row['md5hash']).strip().lower()
     
-    # Try exact match first
+    # Try exact match first (flat finalfitz17k/<md5hash>.jpg)
     if md5hash in md5_to_path:
         df_fitz_mapped.at[idx, 'image_path'] = md5_to_path[md5hash]
         matched += 1
     else:
-        # Try shortened hash (last 8 characters of md5)
-        # The Fitzpatrick17k dataset uses shortened hashes in filenames
-        short_hash = md5hash[:8]  # First 8 characters
+        # Try shortened hash (first 8 chars, used in Categorized_AbbrvName)
+        short_hash = md5hash[:8]
         if short_hash in short_hash_to_path:
             df_fitz_mapped.at[idx, 'image_path'] = short_hash_to_path[short_hash]
             matched += 1

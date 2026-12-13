@@ -1,0 +1,5 @@
+calibration,Acc,BalAcc,AUC,ECE_malignant,note
+raw,0.8017,0.7632,0.9569,0.0784,Unmodified ensemble probabilities
+temperature (T=0.683),0.8017,0.7632,0.9573,0.0255,"Paper definition: improves ECE, argmax & BalAcc UNCHANGED"
+val_fitted_prior_mult (v3),0.8042,0.7462,0.9578,0.0706,Original v3 Powell multipliers (separate Acc vs BalAcc trade-off)
+temp + inv_val_prior,0.4961,0.6932,0.9312,0.0699,Inverse empirical val prior reweighting
