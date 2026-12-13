@@ -1,5 +1,5 @@
 {
-  "model_version": "FairDermNet-8class-v1",
+  "model_version": "FairDermNet-v1-MobileNetV3-Fitz17k-fixed_v1",
   "num_classes": 8,
   "class_names": [
     "Melanoma",
@@ -23,12 +23,14 @@
     6,
     7
   ],
-  "clinical_threshold": 0.24,
+  "default_threshold": 0.5,
+  "clinical_threshold": 0.101188,
   "input_size": [
     224,
     224,
     3
   ],
+  "input_layout": "NHWC",
   "normalization": {
     "mean": [
       0.485,
@@ -41,6 +43,8 @@
       0.225
     ]
   },
-  "tflite_size_mb": 5.513,
-  "benchmark_mean_ms": 2502.5
+  "tflite_size_mb": 5.531,
+  "benchmark_mean_ms": 56.11,
+  "parity_top1_vs_onnx": 0.96,
+  "parity_binary_vs_onnx": 0.99
 }

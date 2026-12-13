@@ -161,7 +161,7 @@ class AboutScreen extends ConsumerWidget {
                               num: '02',
                               title: 'Analyse',
                               body:
-                                  'Our model classifies across 9 dermoscopic categories.'),
+                                  'Our model classifies across 8 skin lesion categories.'),
                           const SizedBox(height: 16),
                           const _Step(
                               num: '03',

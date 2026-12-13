@@ -1,0 +1,21 @@
+{
+  "model_version": "FairDermNet-v1-MobileNetV3-Fitz17k-fixed_v1",
+  "tflite_size_mb": 5.531,
+  "input_shape": [
+    1,
+    224,
+    224,
+    3
+  ],
+  "input_layout": "NHWC",
+  "output_shape": [
+    1,
+    8
+  ],
+  "n_validation_images": 100,
+  "top1_match_vs_onnx": 0.96,
+  "binary_decision_match_at_0_1012": 0.99,
+  "prob_mae_vs_onnx": 0.011868,
+  "prob_max_abs_err_vs_onnx": 0.363832,
+  "host_cpu_mean_ms_4threads": 56.11
+}

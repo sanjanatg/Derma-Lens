@@ -53,6 +53,7 @@ class InferenceService {
   Interpreter? _interpreter;
   double _clinicalThreshold = 0.5;   // loaded from threshold_config.json
   bool   _isLoaded          = false;
+  bool   _isNchw            = true;  // auto-detected from TFLite input tensor shape
 
   /// Load the TFLite model and threshold config from Flutter assets.
   /// Safe to call multiple times — subsequent calls are no-ops.
@@ -77,8 +78,10 @@ class InferenceService {
         options: InterpreterOptions()..threads = 4,
       );
       _interpreter!.allocateTensors();
+      final inShape = _interpreter!.getInputTensor(0).shape;
+      _isNchw = inShape.length == 4 && inShape[1] == 3;
       debugPrint('[InferenceService] ✓ TFLite model loaded: $_kModelAsset');
-      debugPrint('[InferenceService]   Input  : ${_interpreter!.getInputTensors().map((t) => t.shape)}');
+      debugPrint('[InferenceService]   Input  : $inShape (${_isNchw ? "NCHW" : "NHWC"})');
       debugPrint('[InferenceService]   Output : ${_interpreter!.getOutputTensors().map((t) => t.shape)}');
       _isLoaded = true;
     } catch (e) {
@@ -95,7 +98,7 @@ class InferenceService {
   ///   2. Resize to 224×224 (bilinear)
   ///   3. RGB channel order (no BGR swap)
   ///   4. Normalise: (pixel/255 - mean) / std  with ImageNet stats
-  ///   5. Layout: [1, 3, 224, 224]  (NCHW — as exported)
+  ///   5. Layout: auto-detected ([1, 224, 224, 3] NHWC or [1, 3, 224, 224] NCHW)
   ///
   /// Returns [AnalysisResult] or null on failure.
   Future<AnalysisResult?> runInference(String imagePath) async {
@@ -126,10 +129,10 @@ class InferenceService {
       }
       decoded = img.copyResize(decoded, width: _kInputSize, height: _kInputSize);
 
-      // ── 3. Build input tensor [1, 3, 224, 224] (NCHW float32) ───────────
-      //   FairDermNet was trained with NCHW (PyTorch default).
-      //   onnx_export preserves this layout → TFLite expects NCHW.
-      final input = _buildNchwInput(decoded);
+      // ── 3. Build input tensor (auto-matches NCHW [1,3,224,224] or NHWC [1,224,224,3]) ─
+      final Object input = _isNchw
+          ? _buildNchwInput(decoded)
+          : _buildNhwcInput(decoded);
 
       // ── 4. Allocate output buffer ────────────────────────────────────────
       // Shape: [1, 8] — raw logits (softmax applied below)
@@ -220,6 +223,32 @@ class InferenceService {
       }
     }
     return nchw;
+  }
+
+  /// Build NHWC input [1][224][224][3] as a nested List<double>.
+  List<List<List<List<double>>>> _buildNhwcInput(img.Image image) {
+    // Outer dims: [batch=1][H=224][W=224][C=3]
+    final nhwc = List.generate(
+      1, (_) => List.generate(
+        _kInputSize, (_) => List.generate(
+          _kInputSize, (_) => List.filled(3, 0.0),
+        ),
+      ),
+    );
+
+    for (int y = 0; y < _kInputSize; y++) {
+      for (int x = 0; x < _kInputSize; x++) {
+        final pixel = image.getPixel(x, y);
+        final r = pixel.r / 255.0;
+        final g = pixel.g / 255.0;
+        final b = pixel.b / 255.0;
+
+        nhwc[0][y][x][0] = (r - _kMean[0]) / _kStd[0];
+        nhwc[0][y][x][1] = (g - _kMean[1]) / _kStd[1];
+        nhwc[0][y][x][2] = (b - _kMean[2]) / _kStd[2];
+      }
+    }
+    return nhwc;
   }
 
   /// Stable numerically-safe softmax over a 1-D list of logits.
