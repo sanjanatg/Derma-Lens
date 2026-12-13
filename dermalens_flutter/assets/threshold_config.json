@@ -1,6 +1,21 @@
 {
-  "model_version": "FairDermNet-v1-MobileNetV3-Fitz17k-fixed_v1",
+  "model_version": "FairDermNet-v1-MobileNetV3-Fitz17k-fixed_v1-GradCAM",
+  "paper_id": "M1",
+  "backbone": "mobilenetv3_large_100",
+  "input_size": 224,
+  "input_layout": "NHWC",
+  "outputs": {
+    "logits": [1, 8],
+    "fitz_probs": [1, 6],
+    "gradcam": [1, 7, 7]
+  },
+  "quantization": "dynamic_range_int8",
+  "tflite_size_mb": 5.459,
+  "clinical_threshold": 0.101188,
+  "target_sensitivity": 0.96,
   "num_classes": 8,
+  "malignant_indices": [0, 1, 2, 3],
+  "benign_indices": [4, 5, 6, 7],
   "class_names": [
     "Melanoma",
     "Basal Cell Carcinoma",
@@ -11,40 +26,5 @@
     "Dermatofibroma",
     "Vascular Lesion"
   ],
-  "malignant_indices": [
-    0,
-    1,
-    2,
-    3
-  ],
-  "benign_indices": [
-    4,
-    5,
-    6,
-    7
-  ],
-  "default_threshold": 0.5,
-  "clinical_threshold": 0.101188,
-  "input_size": [
-    224,
-    224,
-    3
-  ],
-  "input_layout": "NHWC",
-  "normalization": {
-    "mean": [
-      0.485,
-      0.456,
-      0.406
-    ],
-    "std": [
-      0.229,
-      0.224,
-      0.225
-    ]
-  },
-  "tflite_size_mb": 5.531,
-  "benchmark_mean_ms": 56.11,
-  "parity_top1_vs_onnx": 0.96,
-  "parity_binary_vs_onnx": 0.99
+  "notes": "M1 (v1+Fitz17k) dynamic-range INT8 TFLite with analytical on-device Grad-CAM (1.19e-7 diff vs GradientTape) and FairnessAttention Fitzpatrick I-VI head. Calibrated at 96% val sensitivity (th=0.1012)."
 }

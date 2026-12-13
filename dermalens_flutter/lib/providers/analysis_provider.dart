@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/inference_service.dart';
 
@@ -31,18 +32,26 @@ class AnalysisResult {
   final double lesionContrast;
   final double centerDelta;
 
+  // Real on-device Grad-CAM & FairnessAttention Fitzpatrick outputs
+  final Uint8List? croppedOriginalBytes;
+  final Uint8List? gradCamOverlayBytes;
+  final int?       fitzpatrickType; // 1..6 from FairnessAttention branch
+
   AnalysisResult({
     required this.label,
     required this.confidence,
     required this.allPredictions,
     required this.imagePath,
     required this.date,
-    this.isMalignant       = false,
-    this.malignantProb     = 0.0,
-    this.clinicalThreshold = 0.5,
-    this.noLesionDetected  = false,
-    this.lesionContrast    = 0.0,
-    this.centerDelta       = 0.0,
+    this.isMalignant          = false,
+    this.malignantProb        = 0.0,
+    this.clinicalThreshold    = 0.5,
+    this.noLesionDetected     = false,
+    this.lesionContrast       = 0.0,
+    this.centerDelta          = 0.0,
+    this.croppedOriginalBytes,
+    this.gradCamOverlayBytes,
+    this.fitzpatrickType,
   });
 
   /// True when malignancy probability is genuinely high (>= 50%), vs borderline screening flag.

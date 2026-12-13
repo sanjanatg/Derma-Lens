@@ -22,7 +22,7 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
   static const List<String> _messages = [
     'Analysing lesion...',
     'Running fairness correction...',
-    'Generating Grad-CAM heatmap...',
+    'Computing on-device Grad-CAM...',
     'Checking Fitzpatrick calibration...',
     'Finalising results...',
   ];

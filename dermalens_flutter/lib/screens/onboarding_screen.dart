@@ -292,7 +292,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                               const SizedBox(height: 16),
                               _buildStep(context, '2', 'AI Analysis', 'Our model runs an instant, fairness-aware analysis to predict the condition.'),
                               const SizedBox(height: 16),
-                              _buildStep(context, '3', 'Get Results', 'View the Grad-CAM heatmap and prediction confidence.'),
+                              _buildStep(context, '3', 'Get Results', 'View real on-device Grad-CAM and triage risk score.'),
                               const SizedBox(height: 16),
                               _buildStep(context, '4', 'Take Action', 'Save the result to your history or find a dermatologist near you.'),
                               const SizedBox(height: 32),

@@ -19,6 +19,11 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
   bool _showHeatmap = false;
   bool _showRawScores = false;
 
+  static String _fitzRoman(int type) {
+    const romans = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+    return romans[(type - 1).clamp(0, 5)];
+  }
+
   @override
   Widget build(BuildContext context) {
     final result = ref.watch(analysisResultProvider);
@@ -99,7 +104,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // ── SCANNED IMAGE & TOGGLE WELL ───────────────────
+                    // ── SCANNED IMAGE & REAL GRAD-CAM TOGGLE ──────────
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(20),
@@ -109,135 +114,126 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                       ),
                       child: Column(
                         children: [
-                          // Toggle well
-                          Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceContainerHigh,
-                              borderRadius: BorderRadius.circular(24),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: GestureDetector(
-                                    onTap: () => setState(() => _showHeatmap = false),
-                                    child: AnimatedContainer(
-                                      duration: const Duration(milliseconds: 200),
-                                      padding: const EdgeInsets.symmetric(vertical: 10),
-                                      decoration: BoxDecoration(
-                                        color: !_showHeatmap
-                                            ? AppColors.primaryContainer
-                                            : Colors.transparent,
-                                        borderRadius: BorderRadius.circular(20),
-                                      ),
-                                      child: Text(
-                                        'Original',
-                                        textAlign: TextAlign.center,
-                                        style: GoogleFonts.plusJakartaSans(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
+                          if (result.gradCamOverlayBytes != null && !showNoLesionGate) ...[
+                            Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceContainerHigh,
+                                borderRadius: BorderRadius.circular(24),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: GestureDetector(
+                                      onTap: () => setState(() => _showHeatmap = false),
+                                      child: AnimatedContainer(
+                                        duration: const Duration(milliseconds: 200),
+                                        padding: const EdgeInsets.symmetric(vertical: 10),
+                                        decoration: BoxDecoration(
                                           color: !_showHeatmap
-                                              ? AppColors.onPrimaryContainer
-                                              : AppColors.onSurfaceVariant,
+                                              ? AppColors.primaryContainer
+                                              : Colors.transparent,
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        child: Text(
+                                          'Original',
+                                          textAlign: TextAlign.center,
+                                          style: GoogleFonts.plusJakartaSans(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: !_showHeatmap
+                                                ? AppColors.onPrimaryContainer
+                                                : AppColors.onSurfaceVariant,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                                Expanded(
-                                  child: GestureDetector(
-                                    onTap: () => setState(() => _showHeatmap = true),
-                                    child: AnimatedContainer(
-                                      duration: const Duration(milliseconds: 200),
-                                      padding: const EdgeInsets.symmetric(vertical: 10),
-                                      decoration: BoxDecoration(
-                                        color: _showHeatmap
-                                            ? AppColors.primaryContainer
-                                            : Colors.transparent,
-                                        borderRadius: BorderRadius.circular(20),
-                                      ),
-                                      child: Text(
-                                        'AI Heatmap',
-                                        textAlign: TextAlign.center,
-                                        style: GoogleFonts.plusJakartaSans(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
+                                  Expanded(
+                                    child: GestureDetector(
+                                      onTap: () => setState(() => _showHeatmap = true),
+                                      child: AnimatedContainer(
+                                        duration: const Duration(milliseconds: 200),
+                                        padding: const EdgeInsets.symmetric(vertical: 10),
+                                        decoration: BoxDecoration(
                                           color: _showHeatmap
-                                              ? AppColors.onPrimaryContainer
-                                              : AppColors.onSurfaceVariant,
+                                              ? AppColors.primaryContainer
+                                              : Colors.transparent,
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        child: Text(
+                                          'Grad-CAM Heatmap',
+                                          textAlign: TextAlign.center,
+                                          style: GoogleFonts.plusJakartaSans(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: _showHeatmap
+                                                ? AppColors.onPrimaryContainer
+                                                : AppColors.onSurfaceVariant,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 16),
-                          // Image display
+                            const SizedBox(height: 16),
+                          ],
+                          // Square 1:1 image matching the exact 224x224 model crop & Grad-CAM
                           ClipRRect(
                             borderRadius: BorderRadius.circular(20),
-                            child: SizedBox(
-                              height: 260,
-                              width: double.infinity,
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  // Base image
-                                  if (result.imagePath.isNotEmpty && result.imagePath != 'mock_image_path')
-                                    Image.file(
-                                      File(result.imagePath),
-                                      fit: BoxFit.cover,
-                                    )
-                                  else
-                                    // Styled fallback representation
-                                    Container(
-                                      color: AppColors.surfaceContainerHighest,
-                                      child: const Center(
-                                        child: Icon(
-                                          Icons.center_focus_weak_rounded,
-                                          size: 48,
-                                          color: AppColors.outline,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 280),
+                              child: AspectRatio(
+                                aspectRatio: 1.0,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    if (result.croppedOriginalBytes != null)
+                                      Image.memory(
+                                        result.croppedOriginalBytes!,
+                                        fit: BoxFit.cover,
+                                        gaplessPlayback: true,
+                                      )
+                                    else if (result.imagePath.isNotEmpty &&
+                                        result.imagePath != 'mock_image_path')
+                                      Image.file(
+                                        File(result.imagePath),
+                                        fit: BoxFit.cover,
+                                      )
+                                    else
+                                      Container(
+                                        color: AppColors.surfaceContainerHighest,
+                                        child: const Center(
+                                          child: Icon(
+                                            Icons.center_focus_weak_rounded,
+                                            size: 48,
+                                            color: AppColors.outline,
+                                          ),
                                         ),
                                       ),
-                                    ),
-
-                                  // Grad-CAM Heatmap Overlay
-                                  AnimatedOpacity(
-                                    opacity: _showHeatmap ? 1.0 : 0.0,
-                                    duration: const Duration(milliseconds: 300),
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        gradient: RadialGradient(
-                                          center: const Alignment(0.1, -0.1),
-                                          radius: 0.6,
-                                          colors: [
-                                            Colors.red.withValues(alpha: 0.85),
-                                            Colors.orange.withValues(alpha: 0.7),
-                                            Colors.yellow.withValues(alpha: 0.4),
-                                            Colors.blue.withValues(alpha: 0.1),
-                                            Colors.transparent,
-                                          ],
-                                          stops: const [0.1, 0.4, 0.7, 0.9, 1.0],
+                                    if (result.gradCamOverlayBytes != null && !showNoLesionGate)
+                                      AnimatedOpacity(
+                                        opacity: _showHeatmap ? 1.0 : 0.0,
+                                        duration: const Duration(milliseconds: 250),
+                                        child: Image.memory(
+                                          result.gradCamOverlayBytes!,
+                                          fit: BoxFit.cover,
+                                          gaplessPlayback: true,
                                         ),
                                       ),
-                                    ),
-                                  ),
-
-                                  // Grid Overlay when Heatmap is active
-                                  if (_showHeatmap)
-                                    CustomPaint(
-                                      painter: _HeatmapGridPainter(),
-                                    ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            _showHeatmap 
-                              ? 'Highlighted region influenced the prediction most.'
-                              : 'Original capture specimen.',
+                            _showHeatmap && result.gradCamOverlayBytes != null && !showNoLesionGate
+                                ? 'On-device Grad-CAM: warm regions influenced ${result.label} most.'
+                                : 'Centered lesion crop analysed by FairDermNet M1.',
+                            textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.labelSmall?.copyWith(
                                 color: AppColors.onSurfaceVariant,
                                 fontStyle: FontStyle.italic),
@@ -550,7 +546,8 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                                 Color(0xFF855D3E),
                                 Color(0xFF5C3D2E),
                               ];
-                              final isSelected = i == 2; 
+                              final selectedIdx = (result.fitzpatrickType ?? 3) - 1;
+                              final isSelected = i == selectedIdx; 
                               return Expanded(
                                 child: Padding(
                                   padding: EdgeInsets.only(
@@ -594,7 +591,9 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                           ),
                           const SizedBox(height: 10),
                           Text(
-                            'Detected skin tone: Type III — model calibrated accordingly.',
+                            result.fitzpatrickType != null
+                                ? 'Estimated skin tone (FairnessAttention): Type ${_fitzRoman(result.fitzpatrickType!)}.'
+                                : 'Skin tone calibration active via FairnessAttention.',
                             style: Theme.of(context)
                                 .textTheme
                                 .labelSmall
@@ -1068,23 +1067,4 @@ class _AuditBadge extends StatelessWidget {
       ),
     );
   }
-}
-
-class _HeatmapGridPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.15)
-      ..strokeWidth = 1;
-    const step = 20.0;
-    for (double x = 0; x < size.width; x += step) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-    }
-    for (double y = 0; y < size.height; y += step) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

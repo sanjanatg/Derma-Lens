@@ -54,6 +54,9 @@ class InferenceService {
   double _clinicalThreshold = 0.5;   // loaded from threshold_config.json
   bool   _isLoaded          = false;
   bool   _isNchw            = true;  // auto-detected from TFLite input tensor shape
+  int    _logitsOutIdx      = 0;     // output index for [1, 8] risk logits
+  int?   _gradCamOutIdx;             // output index for [1, 7, 7] Grad-CAM
+  int?   _fitzOutIdx;                // output index for [1, 6] Fitzpatrick probs
 
   /// Load the TFLite model and threshold config from Flutter assets.
   /// Safe to call multiple times — subsequent calls are no-ops.
@@ -80,9 +83,24 @@ class InferenceService {
       _interpreter!.allocateTensors();
       final inShape = _interpreter!.getInputTensor(0).shape;
       _isNchw = inShape.length == 4 && inShape[1] == 3;
+      final outTensors = _interpreter!.getOutputTensors();
+      _logitsOutIdx = 0;
+      _gradCamOutIdx = null;
+      _fitzOutIdx = null;
+      for (int i = 0; i < outTensors.length; i++) {
+        final shp = outTensors[i].shape;
+        if (shp.length == 2 && shp[1] == _kNumClasses) {
+          _logitsOutIdx = i;
+        } else if (shp.length == 3 && shp[1] == 7 && shp[2] == 7) {
+          _gradCamOutIdx = i;
+        } else if (shp.length == 2 && shp[1] == 6) {
+          _fitzOutIdx = i;
+        }
+      }
       debugPrint('[InferenceService] ✓ TFLite model loaded: $_kModelAsset');
       debugPrint('[InferenceService]   Input  : $inShape (${_isNchw ? "NCHW" : "NHWC"})');
-      debugPrint('[InferenceService]   Output : ${_interpreter!.getOutputTensors().map((t) => t.shape)}');
+      debugPrint('[InferenceService]   Output : ${outTensors.map((t) => t.shape)} '
+          '(logits=$_logitsOutIdx, cam=$_gradCamOutIdx, fitz=$_fitzOutIdx)');
       _isLoaded = true;
     } catch (e) {
       debugPrint('[InferenceService] ✗ Failed to load TFLite model: $e');
@@ -148,16 +166,47 @@ class InferenceService {
           ? _buildNchwInput(decoded)
           : _buildNhwcInput(decoded);
 
-      // ── 4. Allocate output buffer ────────────────────────────────────────
-      // Shape: [1, 8] — raw logits (softmax applied below)
-      final output = List.generate(1, (_) => List.filled(_kNumClasses, 0.0));
+      // ── 4. Allocate output buffers & run inference ──────────────────────
+      final logitsBuf = List.generate(1, (_) => List.filled(_kNumClasses, 0.0));
+      List<List<List<double>>>? camBuf;
+      List<List<double>>? fitzBuf;
 
-      // ── 5. Run inference ─────────────────────────────────────────────────
-      _interpreter!.run(input, output);
+      if (_gradCamOutIdx != null || _fitzOutIdx != null) {
+        final Map<int, Object> outputsMap = { _logitsOutIdx: logitsBuf };
+        if (_gradCamOutIdx != null) {
+          camBuf = List.generate(1, (_) => List.generate(7, (_) => List.filled(7, 0.0)));
+          outputsMap[_gradCamOutIdx!] = camBuf;
+        }
+        if (_fitzOutIdx != null) {
+          fitzBuf = List.generate(1, (_) => List.filled(6, 0.0));
+          outputsMap[_fitzOutIdx!] = fitzBuf;
+        }
+        _interpreter!.runForMultipleInputs([input], outputsMap);
+      } else {
+        _interpreter!.run(input, logitsBuf);
+      }
 
       // ── 6. Softmax over logits ───────────────────────────────────────────
-      final logits = output[0];
+      final logits = logitsBuf[0];
       final probs  = _softmax(logits);
+
+      // ── 6b. Real Grad-CAM overlay & Fitzpatrick skin tone ───────────────
+      Uint8List? croppedOrigBytes;
+      Uint8List? gradCamBytes;
+      if (camBuf != null) {
+        croppedOrigBytes = Uint8List.fromList(img.encodeJpg(decoded, quality: 92));
+        gradCamBytes = _renderGradCamOverlay(decoded, camBuf[0]);
+      }
+
+      int? fitzType;
+      if (fitzBuf != null) {
+        final fp = fitzBuf[0];
+        int bestF = 0;
+        for (int i = 1; i < 6; i++) {
+          if (fp[i] > fp[bestF]) bestF = i;
+        }
+        fitzType = bestF + 1;
+      }
 
       // ── 7. Find top-1 class ──────────────────────────────────────────────
       int    maxIdx  = 0;
@@ -187,17 +236,20 @@ class InferenceService {
           'noLesion=$noLesionDetected (rStd=${detrendedStd.toStringAsFixed(3)}, cDelta=${centerDelta.toStringAsFixed(3)})');
 
       return AnalysisResult(
-        label:             _kClassNames[maxIdx],
-        confidence:        maxProb,
-        allPredictions:    allPredictions,
-        imagePath:         imagePath,
-        date:              DateTime.now(),
-        isMalignant:       isMalignant,
-        malignantProb:     malignantProb,
-        clinicalThreshold: _clinicalThreshold,
-        noLesionDetected:  noLesionDetected,
-        lesionContrast:    detrendedStd,
-        centerDelta:       centerDelta,
+        label:                _kClassNames[maxIdx],
+        confidence:           maxProb,
+        allPredictions:       allPredictions,
+        imagePath:            imagePath,
+        date:                 DateTime.now(),
+        isMalignant:          isMalignant,
+        malignantProb:        malignantProb,
+        clinicalThreshold:    _clinicalThreshold,
+        noLesionDetected:     noLesionDetected,
+        lesionContrast:       detrendedStd,
+        centerDelta:          centerDelta,
+        croppedOriginalBytes: croppedOrigBytes,
+        gradCamOverlayBytes:  gradCamBytes,
+        fitzpatrickType:      fitzType,
       );
     } catch (e, stackTrace) {
       debugPrint('[InferenceService] ✗ Inference error: $e');
@@ -216,6 +268,46 @@ class InferenceService {
   // ──────────────────────────────────────────────────────────────────────────
   // Private helpers
   // ──────────────────────────────────────────────────────────────────────────
+
+  /// Upsample the 7×7 Grad-CAM map via smooth bilinear interpolation,
+  /// apply a Jet colormap, and alpha-blend onto the 224×224 cropped lesion.
+  Uint8List _renderGradCamOverlay(img.Image base, List<List<double>> cam7x7) {
+    final out = img.Image(width: _kInputSize, height: _kInputSize);
+    const int grid = 7;
+
+    for (int y = 0; y < _kInputSize; y++) {
+      // Align cell centers cleanly across [0, 6]
+      final double fy = ((y + 0.5) * grid / _kInputSize) - 0.5;
+      final int y0 = fy.floor().clamp(0, grid - 1);
+      final int y1 = (y0 + 1).clamp(0, grid - 1);
+      final double wy = (fy - y0).clamp(0.0, 1.0);
+
+      for (int x = 0; x < _kInputSize; x++) {
+        final double fx = ((x + 0.5) * grid / _kInputSize) - 0.5;
+        final int x0 = fx.floor().clamp(0, grid - 1);
+        final int x1 = (x0 + 1).clamp(0, grid - 1);
+        final double wx = (fx - x0).clamp(0.0, 1.0);
+
+        final double top = cam7x7[y0][x0] * (1.0 - wx) + cam7x7[y0][x1] * wx;
+        final double bot = cam7x7[y1][x0] * (1.0 - wx) + cam7x7[y1][x1] * wx;
+        final double v = (top * (1.0 - wy) + bot * wy).clamp(0.0, 1.0);
+
+        // Jet colormap (0 = blue -> cyan -> green -> yellow -> 1 = red)
+        final double jr = (1.5 - (4.0 * v - 3.0).abs()).clamp(0.0, 1.0) * 255.0;
+        final double jg = (1.5 - (4.0 * v - 2.0).abs()).clamp(0.0, 1.0) * 255.0;
+        final double jb = (1.5 - (4.0 * v - 1.0).abs()).clamp(0.0, 1.0) * 255.0;
+
+        // Intensity-weighted alpha: cold regions stay transparent so lesion shows clearly
+        final double alpha = 0.58 * v;
+        final p = base.getPixel(x, y);
+        final int rr = (p.r * (1.0 - alpha) + jr * alpha).round().clamp(0, 255);
+        final int gg = (p.g * (1.0 - alpha) + jg * alpha).round().clamp(0, 255);
+        final int bb = (p.b * (1.0 - alpha) + jb * alpha).round().clamp(0, 255);
+        out.setPixelRgb(x, y, rr, gg, bb);
+      }
+    }
+    return Uint8List.fromList(img.encodeJpg(out, quality: 92));
+  }
 
   /// Detect uniform healthy skin / blank captures lacking a distinct lesion.
   ///
