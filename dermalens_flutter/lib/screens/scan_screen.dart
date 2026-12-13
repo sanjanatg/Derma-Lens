@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:camera/camera.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/analysis_provider.dart';
@@ -29,6 +30,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
   late Animation<double> _shimmerSlide;
   bool _isCapturing = false;
   bool _isFlashOn = false;
+  final ImagePicker _picker = ImagePicker();
 
   // ──────────────────────────────────────────────────────────────────────
   @override
@@ -143,29 +145,55 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       }
 
       // Run real on-device TFLite inference on the captured image
-      final inferenceService = ref.read(inferenceServiceProvider);
-      final result = await inferenceService.runInference(imagePath);
-
-      if (mounted) {
-        if (result != null) {
-          // Release camera cleanly before transitioning so ImageReader stops
-          await _controller?.dispose();
-          _controller = null;
-          ref.read(analysisResultProvider.notifier).state = result;
-          // Navigate to processing screen — it will auto-advance to results
-          ref.read(navigationProvider.notifier).state = AppScreen.processing;
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Analysis failed. Please try again.')),
-          );
-          setState(() => _isCapturing = false);
-        }
-      }
+      await _analyseImagePath(imagePath);
     } catch (e) {
       debugPrint('Capture error: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Scan error: $e')),
+        );
+        setState(() => _isCapturing = false);
+      }
+    }
+  }
+
+  Future<void> _pickFromGallery() async {
+    if (_isCapturing) return;
+    try {
+      final XFile? picked = await _picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1024,
+        maxHeight: 1024,
+      );
+      if (picked == null) return;
+      if (mounted) setState(() => _isCapturing = true);
+      await _analyseImagePath(picked.path);
+    } catch (e) {
+      debugPrint('Gallery pick error: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gallery error: $e')),
+        );
+        setState(() => _isCapturing = false);
+      }
+    }
+  }
+
+  Future<void> _analyseImagePath(String imagePath) async {
+    final inferenceService = ref.read(inferenceServiceProvider);
+    final result = await inferenceService.runInference(imagePath);
+
+    if (mounted) {
+      if (result != null) {
+        // Release camera cleanly before transitioning so ImageReader stops
+        await _controller?.dispose();
+        _controller = null;
+        ref.read(analysisResultProvider.notifier).state = result;
+        // Navigate to processing screen — it will auto-advance to results
+        ref.read(navigationProvider.notifier).state = AppScreen.processing;
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Analysis failed. Please try again.')),
         );
         setState(() => _isCapturing = false);
       }
@@ -427,62 +455,112 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
               ),
             ),
 
-            // ── SHUTTER BUTTON ──────────────────────────────────
+            // ── SHUTTER + GALLERY BAR ───────────────────────────
             Positioned(
               bottom: 0, left: 0, right: 0,
               child: SafeArea(
                 top: false,
-                minimum: const EdgeInsets.only(bottom: 32),
+                minimum: const EdgeInsets.only(bottom: 28),
                 child: Column(
                 children: [
-                  GestureDetector(
-                    onTap: _isCapturing ? null : _captureAndAnalyse,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      width: _isCapturing ? 70 : 80,
-                      height: _isCapturing ? 70 : 80,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white,
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.primaryContainer
-                                .withValues(alpha: 0.4),
-                            blurRadius: 24,
-                            spreadRadius: 2,
-                          ),
-                        ],
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(5),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: _isCapturing
-                                ? AppColors.primaryContainer
-                                : Colors.transparent,
-                            border: Border.all(
-                              color: _isCapturing
-                                  ? AppColors.primaryContainer
-                                  : Colors.black,
-                              width: 2.5,
-                            ),
-                          ),
-                          child: _isCapturing
-                              ? const Center(
-                                  child: SizedBox(
-                                    width: 24, height: 24,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      color: AppColors.onPrimaryContainer,
-                                    ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      // Gallery upload button
+                      SizedBox(
+                        width: 76,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            GestureDetector(
+                              onTap: _isCapturing ? null : _pickFromGallery,
+                              child: Container(
+                                width: 52,
+                                height: 52,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.16),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.35),
+                                    width: 1.5,
                                   ),
-                                )
-                              : null,
+                                ),
+                                child: const Icon(
+                                  Icons.photo_library_rounded,
+                                  color: Colors.white,
+                                  size: 24,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'GALLERY',
+                              style: GoogleFonts.plusJakartaSans(
+                                color: Colors.white.withValues(alpha: 0.7),
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.2,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
+                      const SizedBox(width: 24),
+                      // Center shutter button
+                      GestureDetector(
+                        onTap: _isCapturing ? null : _captureAndAnalyse,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          width: _isCapturing ? 70 : 80,
+                          height: _isCapturing ? 70 : 80,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white,
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.primaryContainer
+                                    .withValues(alpha: 0.4),
+                                blurRadius: 24,
+                                spreadRadius: 2,
+                              ),
+                            ],
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(5),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: _isCapturing
+                                    ? AppColors.primaryContainer
+                                    : Colors.transparent,
+                                border: Border.all(
+                                  color: _isCapturing
+                                      ? AppColors.primaryContainer
+                                      : Colors.black,
+                                  width: 2.5,
+                                ),
+                              ),
+                              child: _isCapturing
+                                  ? const Center(
+                                      child: SizedBox(
+                                        width: 24, height: 24,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          color: AppColors.onPrimaryContainer,
+                                        ),
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 24),
+                      // Spacer to keep shutter dead-center
+                      const SizedBox(width: 76),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   Text(

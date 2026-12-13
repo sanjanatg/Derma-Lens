@@ -12,6 +12,7 @@ dependencies:
   google_fonts: ^6.1.0
   flutter_svg: ^2.0.9
   camera: ^0.11.0
+  image_picker: ^1.1.2      # Pick skin lesion images from phone Gallery
   permission_handler: ^11.3.0
   shared_preferences: ^2.5.5
   tflite_flutter: ^0.11.0   # Real on-device inference via TFLite C API (0.10.x breaks on Dart ≥3.4: UnmodifiableUint8ListView removed)

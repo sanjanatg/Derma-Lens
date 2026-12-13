@@ -1,12 +1,55 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import '../providers/navigation_provider.dart';
+import '../providers/analysis_provider.dart';
 import '../providers/history_provider.dart';
 import '../theme/app_theme.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
+
+  Future<void> _uploadFromGallery(BuildContext context, WidgetRef ref) async {
+    try {
+      final picker = ImagePicker();
+      final XFile? picked = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1024,
+        maxHeight: 1024,
+      );
+      if (picked == null) return;
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Analysing selected image…'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+
+      final inferenceService = ref.read(inferenceServiceProvider);
+      final result = await inferenceService.runInference(picked.path);
+
+      if (context.mounted) {
+        if (result != null) {
+          ref.read(analysisResultProvider.notifier).state = result;
+          ref.read(navigationProvider.notifier).state = AppScreen.processing;
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Analysis failed. Please try another image.')),
+          );
+        }
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Upload error: $e')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -124,6 +167,34 @@ class HomeScreen extends ConsumerWidget {
                         ),
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    GestureDetector(
+                      onTap: () => _uploadFromGallery(context, ref),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(50),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.28),
+                            width: 1.2,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.photo_library_rounded,
+                                color: Colors.white, size: 19),
+                            const SizedBox(width: 8),
+                            Text('UPLOAD FROM GALLERY',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 13, fontWeight: FontWeight.w700,
+                                  color: Colors.white, letterSpacing: 1.1,
+                                )),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -168,7 +239,7 @@ class HomeScreen extends ConsumerWidget {
                       label: scan.label,
                       date: '${scan.date.day}/${scan.date.month}/${scan.date.year}',
                       confidence: scan.confidence,
-                      isMalignant: scan.label == 'Melanoma' || scan.label == 'Basal Cell Carcinoma',
+                      isMalignant: scan.isMalignant,
                     ),
                   );
                 }),
