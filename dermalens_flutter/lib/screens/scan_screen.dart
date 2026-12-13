@@ -16,7 +16,7 @@ class ScanScreen extends ConsumerStatefulWidget {
 }
 
 class _ScanScreenState extends ConsumerState<ScanScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   // ── Camera ──────────────────────────────────────────────────────────────
   CameraController? _controller;
   Future<void>? _initializeControllerFuture;
@@ -34,8 +34,23 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _setupAnimations();
     _requestPermissionsAndInit();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      controller.dispose();
+      _controller = null;
+      if (mounted) setState(() => _cameraState = _CameraState.requesting);
+    } else if (state == AppLifecycleState.resumed) {
+      _requestPermissionsAndInit();
+    }
   }
 
   void _setupAnimations() {
@@ -89,7 +104,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
 
     _controller = CameraController(
       availCams[0],
-      ResolutionPreset.high,
+      ResolutionPreset.medium,
       enableAudio: false,
     );
     _initializeControllerFuture = _controller!.initialize();
@@ -105,6 +120,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller?.dispose();
     _ringController.dispose();
     _shimmerController.dispose();
@@ -113,6 +129,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
 
   // ── Capture + navigate to processing ─────────────────────────────────
   Future<void> _captureAndAnalyse() async {
+    if (_isCapturing) return;
     setState(() => _isCapturing = true);
 
     try {
@@ -125,12 +142,15 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
         imagePath = image.path;
       }
 
-      // Kick off inference in the background (mock: just store imagePath early)
+      // Run real on-device TFLite inference on the captured image
       final inferenceService = ref.read(inferenceServiceProvider);
       final result = await inferenceService.runInference(imagePath);
 
       if (mounted) {
         if (result != null) {
+          // Release camera cleanly before transitioning so ImageReader stops
+          await _controller?.dispose();
+          _controller = null;
           ref.read(analysisResultProvider.notifier).state = result;
           // Navigate to processing screen — it will auto-advance to results
           ref.read(navigationProvider.notifier).state = AppScreen.processing;
@@ -143,7 +163,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       }
     } catch (e) {
       debugPrint('Capture error: $e');
-      if (mounted) setState(() => _isCapturing = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Scan error: $e')),
+        );
+        setState(() => _isCapturing = false);
+      }
     }
   }
 
@@ -404,8 +429,11 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
 
             // ── SHUTTER BUTTON ──────────────────────────────────
             Positioned(
-              bottom: 52, left: 0, right: 0,
-              child: Column(
+              bottom: 0, left: 0, right: 0,
+              child: SafeArea(
+                top: false,
+                minimum: const EdgeInsets.only(bottom: 32),
+                child: Column(
                 children: [
                   GestureDetector(
                     onTap: _isCapturing ? null : _captureAndAnalyse,
@@ -467,6 +495,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
                     ),
                   ),
                 ],
+                ),
               ),
             ),
           ],

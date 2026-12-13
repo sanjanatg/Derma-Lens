@@ -48,13 +48,14 @@ flutter {
 
 // tflite_flutter 0.11.0 pins org.tensorflow:tensorflow-lite 2.11.0, whose
 // sibling artifacts (-api, -gpu, -gpu-api) all share the "org.tensorflow.lite"
-// namespace. TFLite ≥2.16.1 gives them unique namespaces, which AGP 9's
-// manifest validation requires — force the newer (binary-compatible) versions.
+// namespace AND lack newer builtin op versions (e.g. FULLY_CONNECTED v12
+// emitted by TF >= 2.17 dynamic-range quantization). Force 2.17.0 so AGP 9
+// namespace validation AND all M1 TFLite ops are supported natively.
 configurations.all {
     resolutionStrategy.force(
-        "org.tensorflow:tensorflow-lite:2.16.1",
-        "org.tensorflow:tensorflow-lite-api:2.16.1",
-        "org.tensorflow:tensorflow-lite-gpu:2.16.1",
-        "org.tensorflow:tensorflow-lite-gpu-api:2.16.1",
+        "org.tensorflow:tensorflow-lite:2.17.0",
+        "org.tensorflow:tensorflow-lite-api:2.17.0",
+        "org.tensorflow:tensorflow-lite-gpu:2.17.0",
+        "org.tensorflow:tensorflow-lite-gpu-api:2.17.0",
     )
 }

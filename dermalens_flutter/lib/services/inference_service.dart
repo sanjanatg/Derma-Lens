@@ -121,12 +121,17 @@ class InferenceService {
 
       if (bytes == null) return null;
 
-      // ── 2. Decode and resize to 224×224 ─────────────────────────────────
+      // ── 2. Decode, fix EXIF rotation, center-crop square & resize to 224×224 ─
       img.Image? decoded = img.decodeImage(bytes);
       if (decoded == null) {
         debugPrint('[InferenceService] ⚠ Failed to decode image: $imagePath');
         return null;
       }
+      decoded = img.bakeOrientation(decoded);
+      final side = math.min(decoded.width, decoded.height);
+      final xOff = (decoded.width - side) ~/ 2;
+      final yOff = (decoded.height - side) ~/ 2;
+      decoded = img.copyCrop(decoded, x: xOff, y: yOff, width: side, height: side);
       decoded = img.copyResize(decoded, width: _kInputSize, height: _kInputSize);
 
       // ── 3. Build input tensor (auto-matches NCHW [1,3,224,224] or NHWC [1,224,224,3]) ─
