@@ -1,0 +1,5 @@
+filter,n_kept,n_removed,M6_Acc,M6_BalAcc,M6_Mal_AUC,M1_BalAcc,M1_Mal_AUC
+Full test (no filter),4362,0,0.8017,0.7632,0.9569,0.6376,0.9251
+Dedup (pHash d > 4 vs train+val),4224,138,0.7992,0.7614,0.9566,0.636,0.9245
+Dedup (pHash d > 6 vs train+val),3979,383,0.8005,0.7652,0.9573,0.6415,0.9257
+Dedup (pHash d > 8 vs train+val),3504,858,0.7991,0.7711,0.9572,0.649,0.9247

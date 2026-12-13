@@ -1,0 +1,3 @@
+comparison,A_right_B_wrong,A_wrong_B_right,net_gain_B,mcnemar_exact_p
+"M3 (224 vs 384, clean same-recipe)",218,281,63,0.005459
+"M5 (224 vs 384, clean same-recipe)",180,211,31,0.129119

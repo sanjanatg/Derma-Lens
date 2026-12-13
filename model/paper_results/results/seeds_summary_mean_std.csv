@@ -1,0 +1,5 @@
+,Acc,Acc,BalAcc,BalAcc,AUC,AUC,DDI_AUC,DDI_AUC,DDI_TPR_gap,DDI_TPR_gap
+,mean,std,mean,std,mean,std,mean,std,mean,std
+model,,,,,,,,,,
+M5_ConvNeXt_384,0.7918,0.006,0.7495,0.0084,0.9507,0.0016,0.7333,0.0178,0.1474,0.08
+M6_Ensemble_384,0.7989,0.0043,0.7533,0.0089,0.9556,0.0013,0.7458,0.013,0.1331,0.0768

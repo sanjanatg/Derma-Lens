@@ -1,17 +1,19 @@
 """
-augmentation_pipeline.py — Albumentations Augmentation Pipeline
-----------------------------------------------------------------
-Implements fairness-aware augmentation targeting:
-  1. Spatial diversity (rotation, flip, zoom, elastic)
-  2. Colour diversity simulating Fitzpatrick I-VI range
-  3. Lesion-focused augmentations (cutout, GridMask)
-  4. Mixup (implemented at batch level in trainer.py)
+augmentation_pipeline.py — Dermatology-Safe Albumentations Pipeline (v2)
+------------------------------------------------------------------------
+Designed to preserve diagnostic lesion morphology (ABCDE: Border & Color)
+while providing strong geometric invariance and realistic lighting variation:
+  1. Single-pass crop/resize (no double-resize blurring)
+  2. Full rotation/flip invariance with reflection border padding (no black corners)
+  3. Mild photometric jitter that preserves pigment & skin-tone cues
+  4. Light random erasing (CoarseDropout) for robustness to hair/occlusions
 
-Two pipelines:
-  - get_train_transforms(): Heavy augmentation for training
-  - get_val_transforms():   Minimal (resize + normalise only)
+Two main pipelines:
+  - get_train_transforms(): Clean dermatology augmentation for training
+  - get_val_transforms():   Minimal (resize + ImageNet normalise — mirrors Flutter)
 """
 
+import cv2
 import albumentations as A
 from albumentations.pytorch import ToTensorV2
 
@@ -20,84 +22,88 @@ IMAGENET_STD  = (0.229, 0.224, 0.225)
 INPUT_SIZE    = 224
 
 
+def _make_random_resized_crop(input_size: int):
+    """Version-safe RandomResizedCrop across Albumentations 1.x and 2.x."""
+    try:
+        return A.RandomResizedCrop(
+            size=(input_size, input_size),
+            scale=(0.75, 1.0),
+            ratio=(0.85, 1.15),
+            p=1.0,
+        )
+    except (TypeError, ValueError):
+        return A.RandomResizedCrop(
+            height=input_size,
+            width=input_size,
+            scale=(0.75, 1.0),
+            ratio=(0.85, 1.15),
+            p=1.0,
+        )
+
+
+def _make_coarse_dropout(input_size: int):
+    """Version-safe mild CoarseDropout across Albumentations 1.x and 2.x."""
+    hole = max(8, input_size // 10)
+    try:
+        return A.CoarseDropout(
+            num_holes_range=(1, 4),
+            hole_height_range=(8, hole),
+            hole_width_range=(8, hole),
+            p=0.25,
+        )
+    except (TypeError, ValueError):
+        return A.CoarseDropout(
+            max_holes=4,
+            max_height=hole,
+            max_width=hole,
+            min_holes=1,
+            min_height=8,
+            min_width=8,
+            p=0.25,
+        )
+
+
 def get_train_transforms(input_size: int = INPUT_SIZE) -> A.Compose:
     """
-    Full augmentation pipeline for training.
+    Dermatology-safe augmentation pipeline for training.
 
-    Spatial:
-      - Random rotation ±180° (skin lesions are rotation-invariant)
-      - Horizontal + vertical flips
-      - Random scale (zoom 80–120%)
-      - Elastic deformations (simulate tissue deformation)
-      - Coarse dropout (random erasing / cutout)
-
-    Colour (tone-balanced):
-      - Brightness ±20%
-      - Contrast ±20%
-      - Hue shift ±10° (within dermatological plausibility)
-      - Saturation jitter
-      - Random shadow/highlight simulation
-      - CLAHE (applied during augmentation too for robustness)
-
-    Returns:
-        albumentations.Compose pipeline that returns dict with
-        'image' key as uint8 numpy array, converted to normalised tensor.
+    Improvements over v1:
+      - Crops directly from original resolution before resizing (eliminates blur).
+      - Uses reflection padding on rotations (eliminates black corner artifacts).
+      - Removes ElasticTransform / GridDistortion (preserves lesion border geometry).
+      - Uses mild brightness/contrast/HSV shifts (preserves diagnostic pigment
+        colors and Fitzpatrick skin-tone signal).
     """
     return A.Compose([
-        # ── Spatial ──────────────────────────────────────────────────
-        A.Resize(height=input_size, width=input_size),
+        # ── Spatial (crop on native resolution first) ─────────────────
+        _make_random_resized_crop(input_size),
         A.HorizontalFlip(p=0.5),
         A.VerticalFlip(p=0.5),
-        A.Rotate(limit=180, p=0.9),
-        A.RandomResizedCrop(
-            size=(input_size, input_size),  # Changed: use size instead of height/width
-            scale=(0.80, 1.0),
-            ratio=(0.9, 1.1),
+        A.RandomRotate90(p=0.5),
+        A.Affine(
+            scale=(0.90, 1.10),
+            translate_percent=(-0.05, 0.05),
+            rotate=(-180, 180),
+            border_mode=cv2.BORDER_REFLECT_101,
             p=0.7,
         ),
-        A.ElasticTransform(
-            alpha=60,
-            sigma=6,
-            p=0.3,
-        ),
-        A.GridDistortion(num_steps=5, distort_limit=0.3, p=0.2),
 
-        # ── Colour / Tone Augmentation ────────────────────────────────
-        A.OneOf([
-            A.RandomBrightnessContrast(
-                brightness_limit=0.2,
-                contrast_limit=0.2,
-                p=1.0,
-            ),
-            A.ColorJitter(
-                brightness=0.2,
-                contrast=0.2,
-                saturation=0.2,
-                hue=0.05,       # ±5% hue — subtle, keeps lesion plausible
-                p=1.0,
-            ),
-        ], p=0.8),
-
-        A.HueSaturationValue(
-            hue_shift_limit=10,
-            sat_shift_limit=20,
-            val_shift_limit=20,
+        # ── Mild Colour / Lighting Augmentation ───────────────────────
+        A.RandomBrightnessContrast(
+            brightness_limit=0.15,
+            contrast_limit=0.15,
             p=0.5,
         ),
+        A.HueSaturationValue(
+            hue_shift_limit=5,
+            sat_shift_limit=12,
+            val_shift_limit=12,
+            p=0.3,
+        ),
 
-        # Simulate different lighting conditions (shadows, glare)
-        A.RandomShadow(p=0.2),
-        A.RandomSunFlare(flare_roi=(0.0, 0.0, 1.0, 0.5), p=0.05),
-
-        # CLAHE within augmentation (mimics preprocessing variation)
-        A.CLAHE(clip_limit=2.0, p=0.3),
-
-        # ── Texture / Focus Augmentation ─────────────────────────────
-        A.GaussianBlur(blur_limit=(3, 5), p=0.1),    # simulate focus issues
-        A.GaussNoise(p=0.2),
-
-        # ── Lesion Occlusion (coarse dropout / cutout) ────────────────
-        A.CoarseDropout(p=0.3),
+        # ── Mild Focus / Occlusion Robustness ─────────────────────────
+        A.GaussianBlur(blur_limit=(3, 3), p=0.1),
+        _make_coarse_dropout(input_size),
 
         # ── Normalise and to Tensor ───────────────────────────────────
         A.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
