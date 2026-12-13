@@ -26,6 +26,11 @@ class AnalysisResult {
   final double malignantProb;
   final double clinicalThreshold;
 
+  // Temporary OOD / uniform-skin guardrail (closed-set 8-class model has no "normal skin" class)
+  final bool   noLesionDetected;
+  final double lesionContrast;
+  final double centerDelta;
+
   AnalysisResult({
     required this.label,
     required this.confidence,
@@ -35,33 +40,23 @@ class AnalysisResult {
     this.isMalignant       = false,
     this.malignantProb     = 0.0,
     this.clinicalThreshold = 0.5,
+    this.noLesionDetected  = false,
+    this.lesionContrast    = 0.0,
+    this.centerDelta       = 0.0,
   });
 
-  /// Risk tier string for UI display.
-  ///   High risk  — malignant classes 0–1 (MEL, BCC)
-  ///   Medium risk — malignant class 3 (AK) or 2 (SCC)
-  ///   Low risk   — benign classes 4–7
-  String get riskTier {
-    if (isMalignant) {
-      final idx = _labelToIndex(label);
-      if (idx == 0 || idx == 1) return 'High risk — consult a dermatologist';
-      return 'Medium risk — monitor closely';
-    }
-    return 'Low risk';
-  }
+  /// True when malignancy probability is genuinely high (>= 50%), vs borderline screening flag.
+  bool get isHighRisk => !noLesionDetected && malignantProb >= 0.50;
 
-  int _labelToIndex(String name) {
-    const names = [
-      'Melanoma',
-      'Basal Cell Carcinoma',
-      'Squamous Cell Carcinoma',
-      'Actinic Keratosis',
-      'Melanocytic Nevi',
-      'Benign Keratosis',
-      'Dermatofibroma',
-      'Vascular Lesion',
-    ];
-    return names.indexOf(name);
+  /// True when above the 96%-sensitivity triage cutoff (0.1012) but below 50%.
+  bool get isNeedsReview => !noLesionDetected && isMalignant && malignantProb < 0.50;
+
+  /// Risk tier string for UI display.
+  String get riskTier {
+    if (noLesionDetected) return 'No distinct lesion detected';
+    if (isHighRisk) return 'High risk — consult a dermatologist';
+    if (isNeedsReview) return 'Needs review — above screening threshold';
+    return 'Low risk';
   }
 }
 

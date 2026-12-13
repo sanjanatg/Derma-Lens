@@ -17,6 +17,7 @@ class ResultsScreen extends ConsumerStatefulWidget {
 
 class _ResultsScreenState extends ConsumerState<ResultsScreen> {
   bool _showHeatmap = false;
+  bool _showRawScores = false;
 
   @override
   Widget build(BuildContext context) {
@@ -35,12 +36,15 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
     // ── Disease data from the shared repository ──────────────────────────────
     final disease = diseaseInfoForLabel(result.label);
 
-    final isMalignant = result.isMalignant;
-    final recommendation = disease.status == DiseaseStatus.malignant
-        ? 'URGENT: Schedule an appointment with a dermatologist as soon as possible for a professional biopsy and evaluation.'
-        : disease.status == DiseaseStatus.precancerous
-            ? 'Schedule a dermatological evaluation. Protect skin from further UV exposure and monitor for changes.'
-            : 'Usually no treatment required. Monitor for changes in size, shape, or color and consult a dermatologist if concerned.';
+    final showNoLesionGate = result.noLesionDetected && !_showRawScores;
+    final isHighRisk = result.malignantProb >= 0.50;
+    final isNeedsReview = !isHighRisk && result.malignantProb >= result.clinicalThreshold;
+    final isMalignant = isHighRisk || isNeedsReview;
+    final recommendation = isHighRisk
+        ? 'URGENT: Schedule an appointment with a dermatologist as soon as possible for a professional evaluation.'
+        : isNeedsReview
+            ? 'Screening flag triggered (${(result.malignantProb * 100).toStringAsFixed(1)}% malignancy score, above the ${(result.clinicalThreshold * 100).toStringAsFixed(1)}% high-sensitivity cutoff). Consider a dermatologist check or re-capture in clear lighting.'
+            : 'Low estimated risk. Monitor for changes in size, shape, or color and consult a dermatologist if concerned.';
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -244,6 +248,107 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
 
                     const SizedBox(height: 16),
 
+                    if (showNoLesionGate) ...[
+                      // ── NO DISTINCT LESION DETECTED GUARDRAIL CARD ──────
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(24),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF23302D),
+                          borderRadius: BorderRadius.circular(28),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF23302D).withValues(alpha: 0.18),
+                              blurRadius: 20,
+                              offset: const Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryContainer.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: AppColors.primaryContainer),
+                              ),
+                              child: Text(
+                                'INCONCLUSIVE · NO LESION DETECTED',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.primaryContainer,
+                                  letterSpacing: 1.0,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              'Normal or Uniform\nSkin Detected',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                                height: 1.15,
+                                letterSpacing: -0.4,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'No distinct mole, spot, or skin lesion was detected inside the frame. '
+                              'DermaLens is trained exclusively on 8 skin lesion classes and cannot classify blank healthy skin.',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 14,
+                                color: Colors.white70,
+                                height: 1.55,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Icon(Icons.tips_and_updates_outlined,
+                                      color: AppColors.primaryContainer, size: 18),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      'To test a real spot, move closer so the lesion fills the center circle in even lighting, or upload a close-up image from Gallery.',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 12,
+                                        color: Colors.white70,
+                                        height: 1.45,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.white70,
+                                  side: BorderSide(color: Colors.white.withValues(alpha: 0.25)),
+                                  padding: const EdgeInsets.symmetric(vertical: 12),
+                                ),
+                                onPressed: () => setState(() => _showRawScores = true),
+                                child: const Text('VIEW RAW 8-CLASS SCORES ANYWAY'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 32),
+                    ] else ...[
                     // ── MAIN PREDICTION CARD (#2F1F18) ───────────────
                     Container(
                       width: double.infinity,
@@ -293,32 +398,53 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                                   ],
                                 ),
                               ),
-                              // Risk Badge
+                              // 3-Tier Clinical Triage Badge
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                                 decoration: BoxDecoration(
-                                  color: isMalignant
+                                  color: isHighRisk
                                       ? Colors.red.withValues(alpha: 0.2)
-                                      : Colors.green.withValues(alpha: 0.2),
+                                      : isNeedsReview
+                                          ? Colors.amber.withValues(alpha: 0.2)
+                                          : Colors.green.withValues(alpha: 0.2),
                                   borderRadius: BorderRadius.circular(16),
                                   border: Border.all(
-                                    color: isMalignant
+                                    color: isHighRisk
                                         ? Colors.redAccent
-                                        : Colors.greenAccent,
+                                        : isNeedsReview
+                                            ? Colors.amberAccent
+                                            : Colors.greenAccent,
                                   ),
                                 ),
                                 child: Text(
-                                  isMalignant ? 'Malignant' : 'Benign',
+                                  isHighRisk
+                                      ? 'High Risk'
+                                      : isNeedsReview
+                                          ? 'Needs Review'
+                                          : 'Low Risk',
                                   style: GoogleFonts.plusJakartaSans(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w800,
-                                    color: isMalignant ? Colors.redAccent : Colors.greenAccent,
+                                    color: isHighRisk
+                                        ? Colors.redAccent
+                                        : isNeedsReview
+                                            ? Colors.amberAccent
+                                            : Colors.greenAccent,
                                   ),
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 10),
+                          Text(
+                            'Malignancy score: ${(result.malignantProb * 100).toStringAsFixed(1)}%  ·  Triage cutoff: ${(result.clinicalThreshold * 100).toStringAsFixed(1)}%',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white54,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
                           Text(
                             disease.overview,
                             style: GoogleFonts.plusJakartaSans(
@@ -589,6 +715,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                     _ReferencesSection(references: disease.references),
 
                     const SizedBox(height: 32),
+                    ],
                   ],
                 ),
               ),
@@ -607,6 +734,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                       child: const Text('SCAN AGAIN'),
                     ),
                   ),
+                  if (!showNoLesionGate) ...[
                   const SizedBox(width: 12),
                   Expanded(
                     child: ElevatedButton(
@@ -624,6 +752,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                       child: const Text('SAVE RESULT'),
                     ),
                   ),
+                  ],
                 ],
               ),
             ),
